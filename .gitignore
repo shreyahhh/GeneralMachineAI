@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.local
+my-details.txt
+my_details.txt
+.playwright-mcp/
+map_view.png
+*.log

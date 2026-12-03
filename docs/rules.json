@@ -1,0 +1,348 @@
+{
+  "meta": {
+    "jurisdiction": "Bangkok, Thailand",
+    "prepared_for": "General Machines / Silicon Bricks generalist assignment",
+    "current_as_of": "2026-12-04",
+    "plan_status_note": "The Bangkok Comprehensive Plan B.E. 2556 (2013) is the plan currently in force. Its 4th revision's 90-day public-objection period closed 2026-11-09; BMA now projects enactment in 2027, not before. All FAR/OSR figures below are from the 2013 plan and are current as of this date.",
+    "primary_sources": [
+      {
+        "id": "zoning_plan_2556",
+        "title": "กฎกระทรวงให้ใช้บังคับผังเมืองรวมกรุงเทพมหานคร พ.ศ. 2556",
+        "english_title": "Ministerial Regulation enacting the Bangkok Comprehensive Plan B.E. 2556 (2013)",
+        "gazette": "Royal Gazette Vol. 130, Part 41 Kor, 16 May 2013 (B.E. 2556); erratum published Vol. 130, Part 91 Kor, 9 October 2013",
+        "issued": "2013-05-16",
+        "in_force": true
+      },
+      {
+        "id": "mr33_2535",
+        "title": "กฎกระทรวง ฉบับที่ 33 (พ.ศ. 2535) ออกตามความในพระราชบัญญัติควบคุมอาคาร พ.ศ. 2522",
+        "english_title": "Ministerial Regulation No. 33 (B.E. 2535 / 1992) under the Building Control Act B.E. 2522",
+        "gazette": "Royal Gazette Vol. 109, Part 11, 17 February 1992 (B.E. 2535)",
+        "issued": "1992-02-14",
+        "amendments": [
+          "MR No. 42 (B.E. 2537 / 1994) - added ข้อ 1 ทวิ",
+          "MR No. 50 (B.E. 2540 / 1997) - amended definitions and ข้อ 2-8, added ข้อ 8 ทวิ, 8 ตรี, 10 ทวิ, 29/1-style additions, 50-51",
+          "MR No. 69 (B.E. 2564 / 2021), Royal Gazette Vol. 138, Part 38 Kor, 4 June 2021 - amended ข้อ 28, 43, 44, added 29/1, 29/2, 44/1"
+        ],
+        "last_confirmed_amendment": "MR No. 69 (B.E. 2564 / 2021)",
+        "search_confirmed_no_newer_amendment": "Checked 2026-12-04; no amendment found after MR 69/2564."
+      },
+      {
+        "id": "bma_bylaw_2544",
+        "title": "ข้อบัญญัติกรุงเทพมหานคร เรื่อง ควบคุมอาคาร พ.ศ. 2544",
+        "english_title": "Bangkok Metropolitan Administration Building Control Bylaw B.E. 2544 (2001)",
+        "gazette": "Royal Gazette Vol. 118, Special Part 75 Ngo, 3 August 2001 (B.E. 2544)",
+        "issued": "2001-07-31",
+        "amendments": "Searched 2026-12-04; no amendment to this bylaw found. Read as the original 2544 text.",
+        "in_force": true
+      }
+    ]
+  },
+
+  "site": {
+    "chosen_location": "Krung Thon Buri Road (ถนนกรุงธนบุรี), Khlong San district (เขตคลองสาน), Bangkok",
+    "zone": "Y.8 (ย.8)",
+    "zone_color": "brown (สีน้ำตาล)",
+    "zone_confirmation": "Confirmed by secondary real-estate source as brown/Y.8 for the Khlong San frontage of Krung Thon Buri Road; consistent with Y.8's own stated objective ('inner-city residential, with scenic/natural-environment preservation') given the riverside location. NOT yet confirmed against the official BMA zoning GIS map (portal blocked automated access, see decisions.md) - do a manual check before finalizing.",
+    "frontage_road": {
+      "name_th": "ถนนกรุงธนบุรี",
+      "name_en": "Krung Thon Buri Road",
+      "osm_way_ids_sampled": [630496716, 686520227, 853430088],
+      "osm_tags_observed": {
+        "highway": "primary / secondary (varies by segment)",
+        "oneway": "yes (modeled as a divided pair of one-way carriageways)",
+        "maxspeed": "60 km/h"
+      },
+      "exact_row_width_m": 73.37,
+      "row_width_status": "CONFIRMED by user, measured with Google Maps' distance tool on a satellite screenshot: 73.37 m, edge-to-edge across the full corridor. The measurement line crosses BOTH carriageways AND a canal ('Ton Sai' / Khlong Ton Sai, matching the OSM sub-district name 'แขวงคลองต้นไทร') running between them.",
+      "row_width_legal_basis": {
+        "clause": "bma_bylaw_2544, ข้อ ๕(๔)",
+        "quote_th": "\"เขตทาง\" หมายความว่า ความกว้างรวมของทางระหว่างแนวที่ดินทั้งสองด้าน ซึ่งรวมความกว้างของผิวจราจร ทางเท้า ที่ว่างสำหรับปลูกต้นไม้ คูน้ำ และอื่นๆ เข้าด้วย",
+        "translation": "'เขตทาง' (road ROW/width) = the total width between the two outer property lines, EXPLICITLY INCLUDING drainage ditches/canals ('คูน้ำ'), not just the paved surface.",
+        "conclusion": "The 73.37m measurement, despite crossing a canal, is a legitimate 'เขตทาง' reading under this definition - not an over-count - since the canal sits between the corridor's two outer property lines.",
+        "caveat": "If the two carriageways are instead legally platted as two SEPARATE public roads with the canal as an independent waterway (not shared เขตทาง), the single-carriageway width would be roughly half (~35m). This does not change any rule outcome below - both readings clear every width threshold in the ruleset (>20m setback tier, >18m MR33 frontage tier) identically, so it is treated as a non-issue rather than something requiring further resolution."
+      },
+      "applicable_tiers": {
+        "bylaw_setback_tier": ">20m -> flat 2m setback from road boundary (ข้อ 50(3)) - the smallest tier the law has; does not scale up further for extra-wide roads",
+        "mr33_frontage_gate_tier": ">=18m -> satisfied with large margin; the 30,000 sqm MR33 floor-area cap for narrower-fronting towers does NOT apply here",
+        "height_rule_conclusion": "Bylaw ข้อ 49 (height <= 2x distance to opposite curb) allows roughly 2 x ~75m (building face to far curb, including the 2m setback) = ~150m of height on this frontage; even on the conservative single-carriageway reading (~35m) that is still ~70m. Either way, zoning FAR (6:1) will exhaust the buildable floor area long before this height ceiling would ever bind - ข้อ 49 is NOT the binding constraint for this site, FAR/OSR are."
+      },
+      "osm_coverage_note": "General finding: inner Bangkok within the Ratchadaphisek ring road has good OSM building-footprint coverage. Khlong San-specific coverage was not separately confirmed - check in-tool when you load the actual plot."
+    }
+  },
+
+  "zoning_far_osr": {
+    "source": "zoning_plan_2556",
+    "clause": "ข้อ ๑๕ (Y.8 definition and numeric requirements), definitions in ข้อ ๔",
+    "zone": "Y.8",
+    "far": {
+      "value": 6,
+      "unit": "ratio (total floor area : plot area)",
+      "clause": "ข้อ ๑๕ วรรคท้าย (๑)",
+      "quote_th": "มีอัตราส่วนพื้นที่อาคารรวมต่อพื้นที่ดินไม่เกิน ๖ : ๑",
+      "translation": "Total floor area across all floors of all buildings on the plot, divided by plot area, must not exceed 6:1.",
+      "note_on_subdivision": "If the plot is later subdivided/transferred, the combined FAR of all resulting parcels must still not exceed 6:1 (same clause)."
+    },
+    "osr": {
+      "value": 5,
+      "unit": "percent, but of TOTAL FLOOR AREA, not plot area",
+      "clause": "ข้อ ๑๕ วรรคท้าย (๒)",
+      "quote_th": "มีอัตราส่วนของที่ว่างต่อพื้นที่อาคารรวมไม่น้อยกว่าร้อยละห้า ... และให้มีพื้นที่น้ำซึมผ่านได้เพื่อปลูกต้นไม้ไม่น้อยกว่าร้อยละห้าสิบของพื้นที่ว่าง",
+      "translation": "Open space must be >= 5% of total floor area (not plot area). At max FAR (6:1), this works out to roughly 30% of the plot's land area. At least 50% of that open-space area must additionally be water-permeable / landscaped for planting.",
+      "common_pitfall": "Do not treat this as '5% of the plot must be open' - it is 5% of the much larger total floor area number. Compute as: required_open_space_sqm = 0.05 * total_floor_area_sqm."
+    },
+    "height_cap_in_zoning_law": "none - Y.8 has no height cap or generic perimeter-setback clause in the zoning plan itself (unlike Y.1-Y.7). Height and setback for Y.8 come from the Building Control Act framework (Bylaw 2544 + MR33) instead.",
+    "no_condo_floor_area_restriction_in_zoning": "Corrected finding: ข้อ ๑๕-๑๗ (Y.8, Y.9, Y.10) do NOT restrict 'อาคารอยู่อาศัยรวม' (apartment/condo buildings) by floor area or road frontage in their prohibition lists - that restriction only exists in the lower-density Y.1-Y.7 articles. An earlier OCR-garbled read of a secondary summary table had wrongly suggested otherwise; the primary zoning text does not support that restriction for brown zones."
+  },
+
+  "high_rise_definition": {
+    "trigger": "height >= 23.00 m, measured from ground level at construction to the roof deck (or, for gable/hip-roof buildings, to the top of the highest floor's wall). No storey count is part of this definition.",
+    "sources": [
+      {
+        "document": "bma_bylaw_2544",
+        "clause": "ข้อ ๕(๑๑๐)",
+        "quote_th": "\"อาคารสูง\" หมายความว่า อาคารที่บุคคลอาจเข้าอยู่หรือเข้าใช้สอยได้ที่มีความสูงตั้งแต่ 23 เมตรขึ้นไป การวัดความสูงของอาคารให้วัดจากระดับพื้นดินที่ก่อสร้างถึงพื้นดาดฟ้า สำหรับอาคารทรงจั่วหรือปั้นหยาให้วัดจากระดับพื้นดินที่ก่อสร้างถึงยอดผนังของชั้นสูงสุด"
+      },
+      {
+        "document": "mr33_2535",
+        "clause": "ข้อ ๑",
+        "quote_th": "\"อาคารสูง\" หมายความว่า อาคารที่บุคคลอาจเข้าอยู่หรือเข้าใช้สอยได้โดยมีความสูงตั้งแต่ 23.00 เมตรขึ้นไป ..."
+      }
+    ],
+    "correction_log": "Earlier draft wrongly mixed in an '8 storeys' threshold. That '8' actually belongs to a DIFFERENT, unrelated rule: Bylaw ข้อ 50's trigger for its ORDINARY (non-high-rise) setback requirement applies to buildings '>2 ชั้นหรือเกิน 8 เมตร' (>2 storeys or >8m). That governs ordinary setback obligations, not the high-rise definition. Corrected: drop storey count from the high-rise trigger entirely; it is height >=23m only.",
+    "extra_large_building_definition": {
+      "trigger": "total floor area across all floors, OR any single floor, >= 10,000 sqm",
+      "source": "mr33_2535, ข้อ ๑",
+      "quote_th": "\"อาคารขนาดใหญ่พิเศษ\" หมายความว่า อาคารที่ก่อสร้างขึ้นเพื่อใช้อาคารหรือส่วนหนึ่งส่วนใดของอาคารเป็นที่อยู่อาศัยหรือประกอบกิจการประเภทเดียวหรือหลายประเภทโดยมีพื้นที่รวมกันทุกชั้นหรือชั้นหนึ่งชั้นใดในหลังเดียวกันตั้งแต่ 10,000 ตารางเมตรขึ้นไป",
+      "note": "'ทุกชั้นหรือชั้นหนึ่งชั้นใด' (all floors combined, OR any single floor) means a building can trigger XL status via one very large floor even if its total is otherwise unremarkable - check both conditions."
+    }
+  },
+
+  "floor_area_for_far": {
+    "definition_used": "พื้นที่อาคาร (building floor area)",
+    "source": "mr33_2535, ข้อ ๑ (amended by MR No. 50 (B.E. 2540), ข้อ 1-2 of that amending regulation)",
+    "quote_th": "\"พื้นที่อาคาร\" หมายความว่า พื้นที่ของพื้นของอาคารแต่ละชั้นที่บุคคลเข้าอยู่หรือเข้าใช้สอยได้ภายในขอบเขตด้านนอกของคานหรือภายในพื้นนั้น หรือภายในขอบเขตด้านนอกของผนังของอาคาร และหมายความรวมถึงเฉลียงหรือระเบียงด้วย แต่ไม่รวมพื้นดาดฟ้าและบันไดนอกหลังคา",
+    "translation": "The floor area of each floor that a person can occupy or use, measured to the outer edge of the beams or within that floor, or to the outer edge of the building's walls. INCLUDES balconies and terraces (เฉลียง, ระเบียง). EXCLUDES the roof deck (ดาดฟ้า) and stairs located outside the roof (บันไดนอกหลังคา).",
+    "comparable_bylaw_definition": {
+      "source": "bma_bylaw_2544, ข้อ ๕(๖๒)",
+      "quote_th": "\"พื้นที่อาคาร\" หมายความว่า พื้นที่ของพื้นของอาคารทุกชั้นที่บุคคลเข้าอยู่หรือเข้าใช้สอยได้ภายในขอบเขตด้านนอกของคาน หรือภายในพื้นนั้น หรือภายในขอบเขตด้านนอกของผนังของอาคาร และหมายความรวมถึงเฉลียงหรือระเบียงด้วย",
+      "discrepancy_note": "The Bylaw's own wording does not explicitly repeat the 'excludes roof deck and open-air stairs' carve-out the way MR33 does. In practice the two converge: a roof deck has no enclosing walls/beams, so it likely fails the 'within the outer edge of walls' test either way. Treat MR33's explicit version as authoritative for FAR computation since it is the more specific, amended definition; flagging the textual discrepancy rather than asserting certainty."
+    },
+    "basement_and_parking_floor_area": {
+      "status": "NO EXEMPTION FOUND",
+      "note": "Neither document carves out basement floors or parking-garage floors from 'พื้นที่อาคาร'. By the plain reading of the definition, basement and podium parking floor area COUNTS toward total floor area and therefore toward the FAR calculation (and toward the MR33 ข้อ 5 FAR<=10:1 ceiling), unless you find a specific contrary provision elsewhere. Build the tool on this default; flag it for the one-pager as a modeling assumption worth double-checking with a local QS/architect if time allows.",
+      "zoning_plan_far_definition_cross_check": "The zoning plan (mr56-bma.pdf) defines its own FAR term ('อัตราส่วนพื้นที่อาคารรวมต่อพื้นที่ดิน') in ข้อ ๔ as 'อัตราส่วนพื้นที่อาคารรวมทุกชั้นของอาคารทุกหลังต่อพื้นที่ดินที่ใช้เป็นที่ตั้งอาคาร' but does not itself redefine what counts as floor area - it inherits the Building Control Act framework's definition above, since both instruments are issued under the same parent Act."
+    }
+  },
+
+  "road_frontage_gate_for_high_rise_and_xl": {
+    "source": "mr33_2535, ข้อ ๒ (as amended by MR No. 50/2540)",
+    "applies_to": "BOTH อาคารสูง (height >=23m) AND อาคารขนาดใหญ่พิเศษ (floor area >=10,000 sqm, total or any single floor) - the clause names both explicitly, joined by 'หรือ' (or), so EITHER condition alone triggers this gate. A building can be low-rise (<23m) and still be gated by this rule if it is XL by floor area.",
+    "quote_th": "ที่ดินที่ใช้เป็นที่ตั้งของอาคารสูงหรืออาคารขนาดใหญ่พิเศษที่มีพื้นที่อาคารรวมกันทุกชั้นไม่เกิน 30,000 ตารางเมตร ต้องมีด้านหนึ่งด้านใดของที่ดินนั้นยาวไม่น้อยกว่า 12.00 เมตร ติดถนนสาธารณะที่มีเขตทางกว้างไม่น้อยกว่า 10.00 เมตร ยาวต่อเนื่องกันโดยตลอดจนไปเชื่อมต่อกับถนนสาธารณะอื่นที่มีเขตทางกว้างไม่น้อยกว่า 10.00 เมตร\n\nสำหรับที่ดินที่ใช้เป็นที่ตั้งของอาคารสูงหรืออาคารขนาดใหญ่พิเศษที่มีพื้นที่อาคารรวมกันทุกชั้นมากกว่า 30,000 ตารางเมตร ต้องมีด้านหนึ่งด้านใดของที่ดินนั้นยาวไม่น้อยกว่า 12.00 เมตร ติดถนนสาธารณะที่มีเขตทางกว้างไม่น้อยกว่า 18.00 เมตร ยาวต่อเนื่องกันโดยตลอดจนไปเชื่อมต่อกับถนนสาธารณะอื่นที่มีเขตทางกว้างไม่น้อยกว่า 18.00 เมตร",
+    "rules": [
+      {
+        "condition": "total floor area <= 30,000 sqm",
+        "requires": "one side of the plot >= 12.00 m, fronting a public road with ROW >= 10.00 m, continuous all the way to another public road with ROW >= 10.00 m"
+      },
+      {
+        "condition": "total floor area > 30,000 sqm",
+        "requires": "one side of the plot >= 12.00 m, fronting a public road with ROW >= 18.00 m, continuous all the way to another public road with ROW >= 18.00 m"
+      },
+      {
+        "condition": "frontage road ROW < 10.00 m",
+        "requires": "NO high-rise (>=23m) AND no single-floor-or-total XL (>=10,000 sqm) building may be built on this plot at all, regardless of zoning FAR"
+      }
+    ],
+    "resolved_for_chosen_site": "Krung Thon Buri Road measures 73.37m ROW (user-confirmed via Google Maps). This clears the >=18.00m tier with large margin, so the 30,000 sqm floor-area cap for narrower-fronting buildings does NOT apply - any floor area up to the zoning FAR (6:1) and the MR33 ข้อ 5 FAR<=10:1 ceiling is frontage-eligible. Still need to confirm the plot has >=12m of frontage on this road AND that it connects to another public road with ROW >=18m (per ข้อ 2 วรรคสอง) - check the actual plot boundary once drawn.",
+    "additional_frontage_clause": {
+      "clause": "ข้อ ๒ วรรคสาม",
+      "quote_th": "ที่ดินด้านที่ติดถนนสาธารณะตามวรรคหนึ่งและวรรคสอง ต้องมีความกว้างไม่น้อยกว่า 12.00 เมตร ยาวต่อเนื่องกันโดยตลอดจนถึงบริเวณที่ตั้งของอาคาร และที่ดินนั้นต้องว่างเพื่อสามารถใช้เป็นทางเข้าออกของรถดับเพลิงได้โดยสะดวกด้วย",
+      "translation": "The 12m-wide frontage strip must remain continuously clear, all the way to the building, for fire-truck access."
+    },
+    "fire_truck_encircling_road": {
+      "clause": "ข้อ ๓",
+      "value": 6,
+      "unit": "m, minimum clear paved width",
+      "quote_th": "อาคารสูงหรืออาคารขนาดใหญ่พิเศษต้องจัดให้มีถนนที่มีผิวการจราจรกว้างไม่น้อยกว่า 6.00 เมตร ที่ปราศจากสิ่งปกคลุมโดยรอบอาคาร เพื่อให้รถดับเพลิงสามารถเข้าออกได้โดยสะดวก"
+    },
+    "high_rise_specific_setback": {
+      "clause": "ข้อ ๔",
+      "value": 6,
+      "unit": "m, from every property line and public road",
+      "quote_th": "ส่วนที่เป็นขอบเขตนอกสุดของอาคารสูงหรืออาคารขนาดใหญ่พิเศษไม่ว่าจะอยู่ในระดับเหนือพื้นดินหรือต่ำกว่าระดับพื้นดินต้องห่างจากเขตที่ดินของผู้อื่นหรือถนนสาธารณะไม่น้อยกว่า 6.00 เมตร ทั้งนี้ ไม่รวมถึงส่วนที่เป็นฐานรากของอาคาร",
+      "note": "Applies ONLY once the building qualifies as high-rise/XL. This is in addition to, and separate from, Bylaw ข้อ 50's ordinary road setback - whichever is larger governs at each edge once the building crosses 23m."
+    },
+    "far_ceiling": {
+      "clause": "ข้อ ๕",
+      "value": 10,
+      "unit": "ratio (total floor area : plot area) - hard ceiling",
+      "quote_th": "อาคารสูงหรืออาคารขนาดใหญ่พิเศษที่ก่อสร้างขึ้นในพื้นที่ดินที่ใช้เป็นที่ตั้งอาคาร ต้องมีค่าสูงสุดของอัตราส่วนพื้นที่อาคารรวมกันทุกชั้นของอาคารทุกหลังต่อพื้นที่ดินที่ใช้เป็นที่ตั้งอาคารไม่เกิน 10 ต่อ 1",
+      "binding_for_y8_plot": false,
+      "note": "Not binding for this Y.8 plot since zoning FAR (6:1) is already below this ceiling. Would matter in a zone whose own FAR exceeds 10:1 (e.g. commercial พ.5 at 10:1 exactly, or any hypothetical future zone above it)."
+    },
+    "open_space_high_rise_specific": {
+      "clause": "ข้อ ๖",
+      "quote_th": "อาคารสูงหรืออาคารขนาดใหญ่พิเศษต้องมีที่ว่างไม่น้อยกว่าอัตราส่วนดังต่อไปนี้\n(1) อาคารที่อยู่อาศัยต้องมีที่ว่างไม่น้อยกว่าร้อยละ 30 ของพื้นที่ดินที่ใช้เป็นที่ตั้งอาคาร\n(2) อาคารพาณิชย์ โรงงาน อาคารสาธารณะ และอาคารอื่นที่ไม่ได้ใช้เป็นที่อยู่อาศัยต้องมีที่ว่างไม่น้อยกว่าร้อยละ 10 ของพื้นที่ดินที่ใช้เป็นที่ตั้งอาคาร แต่ถ้าอาคารนั้นใช้เป็นที่อยู่อาศัยรวมอยู่ด้วยต้องมีที่ว่างตาม (1)",
+      "residential_value": 30,
+      "non_residential_value": 10,
+      "unit": "percent of PLOT area (not floor area) - a third, separate open-space concept"
+    }
+  },
+
+  "building_control_setbacks": {
+    "source": "bma_bylaw_2544",
+    "road_setback": {
+      "clause": "ข้อ ๕๐",
+      "applies_to": "buildings >2 storeys or >8m tall; 'อาคารขนาดใหญ่' (>2,000 sqm, or >=15m & >1,000 sqm); shophouses; commercial buildings; factories; public buildings; warehouses; signage structures. EXEMPT: residential buildings <=3 storeys or <=10m AND <=1,000 sqm (our condo design will exceed this exemption and falls under the standard table).",
+      "quote_th_general": "อาคารที่ก่อสร้างหรือดัดแปลงใกล้ถนนสาธารณะที่มีความกว้างน้อยกว่า 6 เมตรให้ร่นแนวอาคารห่างจากกึ่งกลางถนนสาธารณะอย่างน้อย 3 เมตร มิให้มีส่วนของอาคารล้ำเข้ามาในแนวร่นดังกล่าว ยกเว้นรั้วหรือกำแพงกันแนวเขตที่สูงไม่เกิน 2 เมตร",
+      "tiers": [
+        {
+          "road_width_m": "< 10",
+          "setback": "6 m from road CENTERLINE",
+          "clause": "ข้อ ๕๐(๑)",
+          "quote_th": "ถ้าถนนสาธารณะนั้นมีความกว้างน้อยกว่า 10 เมตร ให้ร่นแนวอาคารห่างจากกึ่งกลางถนนสาธารณะอย่างน้อย 6 เมตร"
+        },
+        {
+          "road_width_m": "10 to 20",
+          "setback": "1/10 of road width, measured from the road BOUNDARY/ROW edge (not centerline)",
+          "clause": "ข้อ ๕๐(๒)",
+          "quote_th": "ถ้าถนนสาธารณะนั้นมีความกว้างตั้งแต่ 10 เมตรขึ้นไป แต่ไม่เกิน 20 เมตร ให้ร่นแนวอาคารห่างจากเขตถนนสาธารณะอย่างน้อย 1 ใน 10 ของความกว้างของถนนสาธารณะ"
+        },
+        {
+          "road_width_m": "> 20",
+          "setback": "2 m from road BOUNDARY/ROW edge",
+          "clause": "ข้อ ๕๐(๓)",
+          "quote_th": "ถ้าถนนสาธารณะนั้นมีความกว้างเกิน 20 เมตรขึ้นไป ให้ร่นแนวอาคารห่างจากเขตถนนสาธารณะอย่างน้อย 2 เมตร"
+        }
+      ],
+      "measurement_warning": "Tier 1 measures from the road CENTERLINE; tiers 2 and 3 measure from the road BOUNDARY (ROW edge). Do not apply the same reference line across all three tiers.",
+      "resolved_for_chosen_site": "Krung Thon Buri Road at 73.37m ROW falls in the '>20m' tier (ข้อ 50(3)): flat 2m setback from the road boundary. This is the smallest/simplest tier in the table - the setback does not keep scaling up for extra-wide roads beyond 20m."
+    },
+    "corner_lot_splay": {
+      "clause": "ข้อ ๕๑",
+      "quote_th": "ที่ดินที่อยู่มุมถนนสาธารณะที่กว้างตั้งแต่ 3 เมตรขึ้นไปแต่ไม่เกิน 8 เมตร และมีมุมหักน้อยกว่า 135 องศา รั้วหรือกำแพงกันเขตต้องปาดมุมมีระยะไม่น้อยกว่า 4 เมตร และทำมุมกับแนวถนนสาธารณะเป็นมุมเท่าๆ กัน",
+      "applicability": "corner plots at a road junction <135 degrees, where the narrower road is 3-8m wide - likely not relevant for a single-frontage Krung Thon Buri plot, but check if the final plot is a corner lot."
+    },
+    "boundary_opening_setback": {
+      "clause": "ข้อ ๕๔",
+      "quote_th": "อาคารด้านชิดที่ดินเอกชน ช่องเปิด ประตู หน้าต่าง ช่องระบายอากาศ หรือริมระเบียงสำหรับชั้น 2 ลงมาหรือสูงไม่เกิน 9 เมตร ต้องอยู่ห่างเขตที่ดินไม่น้อยกว่า 2 เมตร และสำหรับชั้น 3 ขึ้นไปหรือสูงเกิน 9 เมตร ต้องห่างไม่น้อยกว่า 3 เมตร",
+      "tiers": [
+        {"floor_or_height": "floor <=2 or height <=9m", "min_distance_m": 2},
+        {"floor_or_height": "floor >=3 or height >9m", "min_distance_m": 3}
+      ],
+      "applies_to": "walls with openings (windows, doors, vents, balcony edges) facing a private neighboring lot. A blank/windowless wall is not gated by this clause (ข้อ 55's flat perimeter rule still applies though)."
+    },
+    "perimeter_open_space_by_height": {
+      "clause": "ข้อ ๕๕",
+      "tiers": [
+        {"building_height_m": "<= 15", "min_perimeter_m": 1, "exception": "houses <=300 sqm exempt"},
+        {"building_height_m": "> 15", "min_perimeter_m": 2}
+      ],
+      "quote_th": "อาคารที่มีความสูงไม่เกิน 15 เมตร ต้องมีที่ว่างโดยรอบอาคารไม่น้อยกว่า 1 เมตร ยกเว้นบ้านพักอาศัยที่มีพื้นที่ไม่เกิน 300 ตารางเมตร\nอาคารที่มีความสูงเกิน 15 เมตร ต้องมีที่ว่างโดยรอบอาคารไม่น้อยกว่า 2 เมตร",
+      "note": "This perimeter open space CANNOT be shared with another building's open space, except when sharing with a high-rise or XL building's open space."
+    },
+    "open_space_to_plot_ratio": {
+      "clause": "ข้อ ๕๒",
+      "residential": {
+        "value": 30,
+        "unit": "percent of PLOT area",
+        "clause_sub": "ข้อ ๕๒(๑)",
+        "quote_th": "อาคารอยู่อาศัย ต้องมีที่ว่างไม่น้อยกว่า 30 ใน 100 ส่วนของพื้นที่ที่ดิน"
+      },
+      "non_residential": {
+        "value": 10,
+        "unit": "percent of PLOT area",
+        "clause_sub": "ข้อ ๕๒(๒)",
+        "quote_th": "ห้องแถว ตึกแถว อาคารพาณิชย์ โรงงาน อาคารสาธารณะและอาคารอื่น ซึ่งไม่ได้ใช้เป็นที่อยู่อาศัย ต้องมีที่ว่างไม่น้อยกว่า 10 ใน 100 ส่วนของพื้นที่ที่ดิน แต่ถ้าอาคารนั้นใช้เป็นที่อยู่อาศัยด้วยต้องมีที่ว่างตาม (1)"
+      },
+      "note_backyard_courtyard": "ข้อ 52(3)/(4) ('ที่ว่างด้านหน้า/ด้านหลังอาคาร' - front/backyard open space) are SHOPHOUSE-SPECIFIC (ห้องแถว/ตึกแถว) and do not apply to a condo/apartment tower. There is no separate Thai code requirement for an interior courtyard on a residential building - as long as the 30%-of-plot open space (ข้อ 52(1)) and the perimeter setback (ข้อ 55) are satisfied, courtyard layout is a design choice, not a mandated feature."
+    }
+  },
+
+  "height_limited_by_opposite_road_distance": {
+    "source": "bma_bylaw_2544",
+    "clause": "ข้อ ๔๙",
+    "rule": "height at any point of the building <= 2x the horizontal distance from that point, measured perpendicular to the road, to the FAR side (opposite curb) of the nearest public road.",
+    "quote_th": "ความสูงของอาคารไม่ว่าจากจุดหนึ่งจุดใด ต้องไม่เกิน 2 เท่าของระยะราบ วัดจากจุดนั้นไปตั้งฉากกับแนวถนนด้านตรงข้ามของถนนสาธารณะที่อยู่ใกล้อาคารนั้นที่สุด",
+    "wide_road_exception": {
+      "quote_th": "กรณีอาคารตั้งอยู่ริมหรือห่างไม่เกิน 100 เมตร จากถนนสาธารณะที่กว้างไม่น้อยกว่า 80 เมตร และมีทางเข้าออกจากอาคารสู่ทางสาธารณะนั้นกว้างไม่น้อยกว่า 12 เมตร ให้คิดความสูงของอาคารจากความกว้างของถนนสาธารณะที่กว้างที่สุดเป็นเกณฑ์",
+      "condition": "plot on or within 100m of a road >=80m wide, with a driveway access to it >=12m wide",
+      "effect": "may base the height calc on that wider road instead of the nearest one"
+    },
+    "applies_only_to_road_facing_edges": "This 2x-distance rule is measured against public roads only. Edges of the building facing a private neighboring lot are NOT governed by this sloped rule - they use the flat setback rules (ข้อ 50/52/54/55, and ข้อ 4 of MR33 if high-rise) instead.",
+    "engine_note": "Must be computed per edge/point of the building footprint against the real geometry of the facing road's opposite curb, not as a single flat height cap for the whole building."
+  },
+
+  "condo_and_parking": {
+    "condo_definition": {
+      "term": "อาคารอยู่อาศัยรวม",
+      "source": "bma_bylaw_2544, ข้อ ๕(๑๑๓)",
+      "quote_th": "\"อาคารอยู่อาศัยรวม\" หมายความว่า อาคารหรือส่วนใดส่วนหนึ่งของอาคารที่ใช้เป็นที่อยู่อาศัยสำหรับหลายครอบครัว โดยแบ่งออกเป็นหน่วยแยกจากกันสำหรับแต่ละครอบครัว มีห้องน้ำ ห้องส้วม ทางเดิน ทางเข้าออก และทางขึ้นลงหรือลิฟต์แยกจากกันหรือร่วมกัน ทั้งนี้ให้หมายความรวมถึงหอพักด้วย",
+      "note": "Legally distinct from 'อาคารชุด' (condominium under the separate Condominium Act, implying freehold unit title), but both terms appear together in the parking clauses below and are treated identically for most Building Control purposes. Model as the same building type."
+    },
+    "parking_requirement_trigger": {
+      "clause": "ข้อ ๘๓(๓)",
+      "quote_th": "อาคารอยู่อาศัยรวมหรืออาคารชุด ที่มีพื้นที่ห้องชุดแต่ละห้องชุดตั้งแต่ 60 ตารางเมตรขึ้นไป",
+      "translation": "A condo/apartment building where EACH unit is >=60 sqm must provide parking (smaller-unit buildings are not gated by this specific clause, though other triggers in ข้อ 83 may still apply)."
+    },
+    "parking_ratio": {
+      "clause": "ข้อ ๘๔(๓)",
+      "value": "1 car space per 1 unit",
+      "quote_th": "อาคารอยู่อาศัยรวมหรืออาคารชุด ให้มีที่จอดรถ 1 คันต่อ 1 ห้องชุด"
+    },
+    "parking_bay_dimensions": {
+      "clause": "ข้อ ๘๖",
+      "perpendicular_bay": {"width_m": 2.4, "length_m": 5.0, "quote_th": "ในกรณีที่จอดรถตั้งฉากกับแนวทางเดินรถ ให้มีความกว้างไม่น้อยกว่า 2.40 เมตร และความยาวไม่น้อยกว่า 5 เมตร"},
+      "parallel_or_under_30deg_bay": {"width_m": 2.4, "length_m": 6.0},
+      "angled_30deg_plus_bay": {"width_m": 2.4, "length_m": 5.5}
+    },
+    "driveway_width": {
+      "clause": "ข้อ ๘๘",
+      "two_way_m": 6.0,
+      "one_way_m": 3.5
+    }
+  },
+
+  "open_space_checks_summary": {
+    "note": "THREE separate, independently-binding open-space calculations apply at once for a Y.8 residential high-rise. The design must satisfy whichever produces the largest required open area.",
+    "checks": [
+      {
+        "id": "zoning_osr",
+        "source_clause": "zoning_plan_2556, ข้อ ๑๕(๒)",
+        "basis": "percent of TOTAL FLOOR AREA",
+        "value_percent": 5
+      },
+      {
+        "id": "bylaw_open_space_ratio",
+        "source_clause": "bma_bylaw_2544, ข้อ ๕๒(๑)",
+        "basis": "percent of PLOT area",
+        "value_percent": 30
+      },
+      {
+        "id": "high_rise_open_space",
+        "source_clause": "mr33_2535, ข้อ ๖(๑)",
+        "basis": "percent of PLOT area",
+        "value_percent": 30,
+        "applies_only_if": "building is high-rise (>=23m) or XL (>=10,000 sqm)"
+      }
+    ]
+  },
+
+  "related_but_non_geometric": {
+    "eia_trigger": {
+      "source": "ประกาศกระทรวงทรัพยากรธรรมชาติและสิ่งแวดล้อม พ.ศ. 2561",
+      "trigger": "condo (อาคารอยู่อาศัยรวม) with >=80 units OR >=4,000 sqm usable floor area",
+      "effect": "triggers a mandatory Environmental Impact Assessment filing as part of the approval process - does NOT change the buildable envelope. Show as a checklist/approval-process flag only."
+    },
+    "far_bonus_system": {
+      "source": "zoning_plan_2556, ข้อ ๕๑-๕๗",
+      "cap_percent": 20,
+      "note": "OPTIONAL incentive bonuses (stack, capped at +20% total FAR): affordable/existing-resident housing (ข้อ 52, up to +20%, floor area added <=4x the affordable area provided), public open space/plaza (ข้อ 53, Y.8-10 & พ.2-5 only, up to +20%, floor area added <=5x the public space provided), transit-area public parking (ข้อ 54, up to +20%, <=30 sqm added per extra car space, near named BTS/MRT stations only), water retention capacity (ข้อ 55, up to +20%, based on >=1 cbm retained per 50 sqm of plot), green-building certification (ข้อ 56, tiered +5% to +20% by certification level). Good candidate for a 'what's next' stretch feature (toggle to preview bonus floor area) rather than a v1 requirement.",
+      "mandatory_retention_correction": "Corrected: mandatory retention (not bonus) only applies to land zoned ล.5 (a separate flood-retention map layer, zoning_plan_2556 ข้อ 42) - NOT a general requirement for Y.8 plots."
+    },
+    "aviation_height": {
+      "status": "confirmed non-binding for this site",
+      "note": "CAAT obstacle limitation surfaces allow up to ~914m within ~19km of central Bangkok - far above any realistic building height. Only relevant near Don Mueang or Suvarnabhumi airports specifically; Khlong San is not in that zone."
+    }
+  }
+}
