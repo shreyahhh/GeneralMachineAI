@@ -1,15 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { evaluateScenario, DEFAULT_SCENARIO_INPUT, DEFAULT_ASSUMPTIONS } from './scenario';
 
-describe('evaluateScenario (Krung Thon Buri Road sample plot)', () => {
+describe('evaluateScenario (through-lot default site: Krung Thon Buri Road to Soi Krung Thonburi 6)', () => {
   const r = evaluateScenario();
 
-  it('reads the plot area close to the generated ~2285 sqm pentagon', () => {
+  it('reads the plot area close to the generated ~2280 sqm through lot', () => {
     expect(r.plotAreaSqm).toBeGreaterThan(2200);
     expect(r.plotAreaSqm).toBeLessThan(2350);
   });
 
-  it('is not frontage-capped by MR33 - the 73m road clears every tier', () => {
+  it('is not frontage-capped by MR33 - the 77.7m main road clears every tier', () => {
     expect(r.far.mr33FrontageCapSqm).toBeNull();
     expect(r.far.bindingConstraint).toBe('zoning_far');
   });
@@ -28,9 +28,11 @@ describe('evaluateScenario (Krung Thon Buri Road sample plot)', () => {
     expect(r.heightM).toBeGreaterThan(15);
   });
 
-  it('never gets close to the opposite-road height ceiling on this wide-road site', () => {
-    expect(r.heightM).toBeLessThan(r.maxAllowedHeightM);
-    expect(r.maxAllowedHeightM).toBeGreaterThan(100); // confirms the ~150m finding from decisions.md
+  it('auto-sizes to fit under whichever road\'s sloped cap is binding - the narrow soi here, not the wide main road', () => {
+    expect(r.heightM).toBeLessThanOrEqual(r.maxAllowedHeightM);
+    const caps = r.heightBands.map((b) => b.capHeightM);
+    expect(Math.max(...caps)).toBeGreaterThan(100); // main-road zone clears easily, same finding as the old single-road site
+    expect(Math.min(...caps)).toBeLessThan(40); // the narrow soi (provisional 10m) is the real binding constraint here
   });
 
   it('classifies the resulting building as high-rise given the floor count this FAR produces', () => {
@@ -56,12 +58,23 @@ describe('evaluateScenario (Krung Thon Buri Road sample plot)', () => {
     expect(r.openSpace.pass).toBe(true);
   });
 
-  it('produces a 5-item checklist where every item actually passes - the brief asks for "designs that fit"', () => {
-    expect(r.checklist).toHaveLength(5);
+  it('produces a 6-item checklist where every binding check actually passes - the brief asks for "designs that fit"', () => {
+    expect(r.checklist).toHaveLength(6);
     for (const item of r.checklist) {
-      expect(item.pass).toBe(true);
       expect(item.label.length).toBeGreaterThan(0);
+      if (item.kind !== 'notice') expect(item.pass).toBe(true);
     }
+  });
+
+  it('the EIA line is a filing notice, not a pass/fail legal gate', () => {
+    const eiaItem = r.checklist[5];
+    expect(eiaItem.kind).toBe('notice');
+  });
+
+  it('fire-truck access (MR33 ข้อ 3) is explicitly checked, not just implied by the setback fix', () => {
+    const fireLaneItem = r.checklist[3];
+    expect(fireLaneItem.label.toLowerCase()).toContain('fire');
+    expect(fireLaneItem.pass).toBe(true);
   });
 
   it('nets parking floor area out of the FAR budget by reserving lower floors, same as Design B', () => {
@@ -74,11 +87,11 @@ describe('evaluateScenario (Krung Thon Buri Road sample plot)', () => {
     expect(r.parking.pass).toBe(true);
   });
 
-  it('produces one flat height band on this wide-road site - the design clears the sloped cap everywhere', () => {
-    // 73m road gives huge height headroom (confirmed above), so the sloped
-    // ข้อ 49 envelope should never actually bind anywhere on this footprint.
-    expect(r.heightBands).toHaveLength(1);
-    expect(r.heightBands[0].capHeightM).toBe(r.maxAllowedHeightM);
+  it('splits the footprint into a high main-road zone and a tight soi zone - two roads, two caps', () => {
+    expect(r.heightBands.length).toBeGreaterThanOrEqual(2);
+    const caps = r.heightBands.map((b) => b.capHeightM);
+    expect(Math.max(...caps)).toBeGreaterThan(100);
+    expect(Math.min(...caps)).toBeCloseTo(r.maxAllowedHeightM, 0);
   });
 
 });
@@ -113,23 +126,20 @@ describe('evaluateScenario respects editable assumptions', () => {
     expect(tallerFloors.floors).toBeLessThanOrEqual(base.floors);
   });
 
-  it('a taller floor-to-floor assumption combined with a narrower road genuinely exercises the sloped envelope', () => {
-    // Narrowing the road alone doesn't push this specific plot's design above
-    // the flat cap (its floor count is FAR-driven, not height-driven), but
-    // raising the floor-to-floor assumption does - proving the stepping logic
-    // is live through the whole pipeline, not just in geometry-module isolation.
-    const r = evaluateScenario({
+  it('auto-resizes (fewer floors) rather than violate the sloped envelope when a taller floor-to-floor would otherwise exceed it', () => {
+    // On the through-lot default, the narrow soi already binds at a modest
+    // cap; a much taller floor-to-floor assumption would, if floor count were
+    // left FAR-driven, produce a height that blows straight through it. The
+    // design responds by shedding floors to fit, not by reporting a violation.
+    const base = evaluateScenario();
+    const taller = evaluateScenario({
       ...DEFAULT_SCENARIO_INPUT,
-      roadRowWidthM: 10,
       assumptions: { ...DEFAULT_ASSUMPTIONS, floorToFloorM: 10 },
     });
-    expect(r.heightM).toBeGreaterThan(r.maxAllowedHeightM);
-    expect(r.heightBands.length).toBeGreaterThan(1);
-    for (let i = 1; i < r.heightBands.length; i++) {
-      expect(r.heightBands[i].capHeightM).toBeGreaterThanOrEqual(r.heightBands[i - 1].capHeightM);
-    }
-    // and the checklist should honestly report this as a FAILING height check
-    const heightItem = r.checklist[2];
-    expect(heightItem.pass).toBe(false);
+    expect(taller.floors).toBeLessThan(base.floors);
+    expect(taller.heightM).toBeLessThanOrEqual(taller.maxAllowedHeightM);
+    const heightItem = taller.checklist[2];
+    expect(heightItem.pass).toBe(true);
   });
+
 });

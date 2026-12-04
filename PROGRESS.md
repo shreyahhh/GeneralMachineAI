@@ -4,18 +4,29 @@ Running log for the overnight build. Newest at the top. See `docs/decisions.md` 
 
 ## Status as of this checkpoint
 
-**Live and working:** https://shreyahhh.github.io/GeneralMachineAI/ (verified in a real browser, 0 console errors, both designs render and compute correctly, re-verified against the live deployed site - not just local builds). 57 tests passing, CI runs them on every push before deploying.
+**Live and working:** https://shreyahhh.github.io/GeneralMachineAI/ (verified in a real browser, 0 console errors, both designs render and compute correctly, re-verified against the live deployed site - not just local builds). 73 tests passing, CI runs them on every push before deploying.
+
+**Default site changed**: the default plot is now a **through lot** between Krung Thon Buri Road (north edge, 77.7m, the user's own satellite measurement) and Soi Krung Thonburi 6 (south edge, 10m provisional - not yet verified, see `docs/decisions.md`). Each road edge gets its own Bylaw ข้อ 50 setback tier, and the ข้อ 49 opposite-road height envelope uses whichever road is nearest at each point - high allowance near the main road, stepped down toward the narrow soi. A **"Narrow soi (6m)"** one-click preset snaps the soi width to 6m so the stepped envelope is immediately visible without typing a number.
 
 **What you can manually test right now:**
 - Draw your own plot (click "Draw your own plot", click each corner, double-click the last one to finish). The envelope, footprint, floor count, height and the whole pass/fail checklist recompute live from the real shape you drew - no reload, no hardcoded plot.
-- Tick/untick which edges of that plot face the road - the setback (and the red highlight on the map) updates immediately.
-- Change the road width number field - every width-dependent rule (Bylaw ข้อ 50, MR33 ข้อ 2, the sloped opposite-road height envelope ข้อ 49) re-evaluates live.
+- Tick/untick which edges of that plot face the main road vs. the soi (two separate checkbox columns) - each road's own setback tier and the red/orange edge highlight on the map update immediately.
+- Change either road width number field independently - every width-dependent rule (Bylaw ข้อ 50, MR33 ข้อ 2, the sloped opposite-road height envelope ข้อ 49) re-evaluates live, per road.
+- Click "Narrow soi (6m)" to see the stepped envelope - high near the main road, low near the soi - instantly.
 - Switch building type between Residential (condo) and Office - open space drops from 30% to 10% of plot, and parking switches from "1 space per unit" to "1 space per 60 sqm of floor area."
 - Edit four assumptions directly in the UI - unit size, floor-to-floor height, parking area per space, net-to-gross factor - each labeled "assumption," each with its cited legal reference shown alongside where one exists (e.g. the floor-to-floor minimum).
-- Toggle between Design A (slim tower) and Design B (podium + tower) and watch the 3D shape and checklist change together - including a visibly STEPPED/sloped silhouette (not a flat box) once a narrow road or tall floor-to-floor assumption actually makes the ข้อ 49 opposite-road envelope bind.
-- "Reset to sample" returns to the original placeholder pentagon at any time.
+- Toggle between **Design A - full-footprint tower** and **Design B - podium + recessed tower** and watch the 3D shape and checklist change together - including a visibly STEPPED/sloped silhouette (not a flat box), since the through-lot default now exercises the two-road envelope by construction. Both designs auto-resize (shed floors) to stay under whichever road's cap binds, so both always clear every checklist line on the default site.
+- "Reset to default" returns to the through-lot default plot at any time.
 
-**Addressed this session (the 3 weakest assumptions, plus a user review pass after manual testing):**
+**Addressed this session (unit-count unification, EIA-as-notice, fire-lane check, footprint-offset investigation, new through-lot default site):**
+- **Unit count, unified**: both designs previously computed `floor(netFloorArea / unitAreaSqm)` independently inline - identical today but able to silently drift. Now one shared `estimateResidentialUnits()` in `rules/engine.ts`, called by both.
+- **EIA reclassified as a notice, not pass/fail**: it's a filing-requirement flag, not a gate the building clears or fails. `ChecklistItem` got a `kind: 'check' | 'notice'` field; the UI renders a distinct ℹ icon; "every item passes" tests now skip notice items.
+- **MR33 ข้อ 3 fire-truck access, now its own explicit checklist line** in both designs (`fireTruckAccessSatisfied()`), rather than only being implicitly satisfied by the 6m setback fix.
+- **Footprint-offset, investigated and not a data bug**: verified geometrically (extracted live-drawn GeoJSON from the browser, confirmed 0 sqm outside the plot and uniform inset on every side) that the computed footprint is correct. The perceived "offset" is a 3D-perspective artifact of viewing a tall extrusion at a steep camera pitch. Mitigated with a flat, dashed ground-level footprint-outline layer that always sits exactly under the extrusion's true base.
+- **New through-lot default site**: north edge on Krung Thon Buri Road (77.7m), south edge on Soi Krung Thonburi 6 (10m provisional), with a multi-road sloped envelope (`slopedHeightBandsMultiRoad()`) and self-capping height logic (shed floors to fit under whichever road's cap binds) in both designs. See `docs/decisions.md` for the full writeup, including the 77.7m-vs-80m ข้อ 49 exception note.
+- **Designs renamed to match what's visibly on screen**: "Design A - slim tower" → "Design A - full-footprint tower" (its footprint is ~55% of the plot, not slim). Design B's name already matched its form.
+
+**Addressed in the prior pass (the 3 weakest assumptions, plus a user review pass after manual testing):**
 - **Zone never verified** → confirmed against the Bangkok Metropolitan Administration's own ArcGIS GIS REST service at the exact site coordinates.
 - **Fictional plot** → draw/edit your own plot directly on the map (Terra Draw).
 - **Floor-to-floor double-counting, corrected** → MR55/2543 ข้อ 22 already measures floor-to-floor (not clear-height-only), so the earlier "2.6 cited + 0.6 assumed" decomposition was wrong. Now: 2.60m (residential) / 3.00m (office) cited as complete legal minimums, shown as reference text; the tool's own 3.2m default is a single editable design assumption, not a formula built from the cited number.
@@ -31,6 +42,21 @@ Running log for the overnight build. Newest at the top. See `docs/decisions.md` 
 - Code-splitting: the production JS bundle is ~485KB gzipped (MapLibre + Turf + Terra Draw) - fine for a demo, flagged by the build as something to dynamic-import if it matters later. Consciously deprioritized this session in favor of correctness fixes.
 
 **If you want to keep me building**, the highest-value next steps in order: (1) get the actual "a-h" bug list and confirm each one against current behavior, (2) code-splitting for load time, (3) a real unit-mix layout for parking sizing instead of a flat assumed unit area, (4) survey-grade plot coordinates if/when a real parcel is chosen.
+
+## Milestone: shared unit-count function, EIA-as-notice, fire-lane check, through-lot default site, 73 tests passing
+
+Triggered by a further round of direct feedback: unit count computed differently in Design A/B; EIA "required" marked pass incorrectly (it's a notice, not a gate); confirm MR33 ข้อ 3 fire lane is checked, not just the 6m setback; verify the envelope footprint matches a freshly drawn plot with no offset; move the default site to a new through-lot location using a fresh 77.7m satellite measurement, with Soi Krung Thonburi 6 as the second road.
+
+- **Shared unit-count function**: extracted `estimateResidentialUnits(grossFloorAreaSqm, netToGrossFactor, unitAreaSqm)` into `rules/engine.ts`; both `scenario.ts` and `scenarioB.ts` call it instead of each computing it inline.
+- **EIA is now a notice, not pass/fail**: added `kind?: 'check' | 'notice'` to `ChecklistItem`. Previously hardcoded `pass: true`, which misrepresented a filing requirement as a cleared legal gate.
+- **MR33 ข้อ 3 fire-truck access, explicit checklist line**: `fireTruckAccessSatisfied(setbacksByEdge, isHighRiseOrXl)` requires every edge ≥6m once high-rise/XL; added as its own cited line in both designs.
+- **Footprint-offset, investigated, not a bug**: pulled the live-drawn GeoJSON straight from the map's own TerraDraw source via a temporary debug hook, confirmed geometrically (new tests in `scenarioGeneralization.test.ts`) the footprint sits fully inside the drawn plot and insets uniformly on every side. The visible "offset" people see is a 3D-perspective effect of a tall extrusion at a steep camera pitch, not a coordinate bug. Added a ground-level dashed footprint-outline layer as an unambiguous visual reference.
+- **New default site, a through lot**: `data/throughLotPlot.ts` - north edge fronts Krung Thon Buri Road (77.7m, user's own satellite property-line measurement, logged against the ข้อ 49 80m exception threshold in `docs/decisions.md`), south edge fronts Soi Krung Thonburi 6 (10m, provisional - OSM lookup attempted, not confirmed in time). `ScenarioInput` extended with optional `secondaryRoadFacingEdgeIndices`/`secondaryRoadRowWidthM`; `buildRoadModel()` builds the shared per-edge setback array and road-group list so both designs use the identical two-road logic.
+- **Multi-road sloped envelope** (`slopedHeightBandsMultiRoad()`, `geometry/slopedEnvelope.ts`): splits the footprint into per-road "nearest zones" at the geodesic midline between the two roads, then reuses the existing single-road sloped-band logic inside each zone - high allowance near the main road, tight/stepped near the soi.
+- **Self-capping height**: both designs now shed floors (podium first, then tower for Design B) if their FAR-driven height would exceed whichever road's envelope binds, so both designs genuinely pass every checklist line on the new default site rather than reporting a violation.
+- **"Narrow soi (6m)" preset button**: one click sets the soi width to 6m so the stepped envelope is immediately visible.
+- **Design renamed**: "Design A - slim tower" → "Design A - full-footprint tower" (~55% site coverage on this plot - not slim).
+- Verified live in a real browser against a rebuilt production bundle: through-lot default renders correctly (main road in red, soi in orange, 3D envelope stepped toward the soi, ground-truth footprint outline visible), 0 console errors. `tsc -b` clean, all 73 tests passing.
 
 ## Milestone: correction pass - floor-to-floor fix, 6m high-rise setback bug, sloped ข้อ49 envelope, 4 editable assumptions, 57 tests passing
 

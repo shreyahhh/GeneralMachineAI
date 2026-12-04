@@ -93,6 +93,15 @@
         "height_rule_conclusion": "Bylaw ข้อ 49 (height <= 2x distance to opposite curb) allows roughly 2 x ~75m (building face to far curb, including the 2m setback) = ~150m of height on this frontage; even on the conservative single-carriageway reading (~35m) that is still ~70m. Either way, zoning FAR (6:1) will exhaust the buildable floor area long before this height ceiling would ever bind - ข้อ 49 is NOT the binding constraint for this site, FAR/OSR are."
       },
       "osm_coverage_note": "General finding: inner Bangkok within the Ratchadaphisek ring road has good OSM building-footprint coverage. Khlong San-specific coverage was not separately confirmed - check in-tool when you load the actual plot."
+    },
+    "default_plot_update_through_lot": {
+      "change": "The tool's default plot moved from a single-frontage pentagon to a THROUGH LOT between two road edges: north edge on Krung Thon Buri Road, south edge on Soi Krung Thonburi 6 (one block south, running parallel).",
+      "main_road_row_width_m": 77.7,
+      "main_road_measurement_status": "User's own satellite property-line-to-property-line measurement (+/-3m), taken near Soi Krung Thonburi 6 - a different methodology and a different point along the road than the earlier 73.37m Google-Maps-distance-tool reading above. Superseded for this site; the 73.37m figure above remains correct for the point it was measured at.",
+      "clause_49_80m_exception_note": "77.7m is just under the Bylaw ข้อ 49 80m-wide-road exception threshold (a road >=80m wide lets height be based on that road's width even for a building set back from it). Within the +/-3m measurement error this could in principle reach 80m, but it does NOT change any outcome on this site: zoning FAR (6:1) already binds before the opposite-road height ceiling could, on either reading. Logged as a non-deciding ambiguity, not resolved further and not rounded up or down.",
+      "soi_row_width_m": 10,
+      "soi_width_status": "PROVISIONAL, NOT VERIFIED. An OSM Overpass API lookup for Soi Krung Thonburi 6's width/lanes tags was attempted and did not return a confirmed result (direct access from this environment was blocked by the sandbox's own egress proxy, a different failure mode than Overpass returning 'no data'). 10m was used as a placeholder because it is a legally-meaningful round figure (the Bylaw ข้อ 50 / MR33 ข้อ 2 '10m' tier boundary), not an invented precise measurement. Flagged in the UI next to the soi-width input. Needs field confirmation or a successful OSM/BMA road-inventory lookup before this figure should be relied on.",
+      "two_road_rule_application": "Each road edge gets its OWN Bylaw ข้อ 50 setback tier (computed from that road's own width, not shared). Bylaw ข้อ 49's opposite-road height rule uses whichever road is nearest at each point along the footprint - implemented as a geodesic-midline split into per-road zones, see `app/src/geometry/slopedEnvelope.ts`'s `slopedHeightBandsMultiRoad()`. On this plot the main-road zone clears easily (cap >100m) while the soi zone is the real binding constraint (cap <40m on the provisional 10m width)."
     }
   },
 
@@ -188,7 +197,8 @@
       "clause": "ข้อ ๓",
       "value": 6,
       "unit": "m, minimum clear paved width",
-      "quote_th": "อาคารสูงหรืออาคารขนาดใหญ่พิเศษต้องจัดให้มีถนนที่มีผิวการจราจรกว้างไม่น้อยกว่า 6.00 เมตร ที่ปราศจากสิ่งปกคลุมโดยรอบอาคาร เพื่อให้รถดับเพลิงสามารถเข้าออกได้โดยสะดวก"
+      "quote_th": "อาคารสูงหรืออาคารขนาดใหญ่พิเศษต้องจัดให้มีถนนที่มีผิวการจราจรกว้างไม่น้อยกว่า 6.00 เมตร ที่ปราศจากสิ่งปกคลุมโดยรอบอาคาร เพื่อให้รถดับเพลิงสามารถเข้าออกได้โดยสะดวก",
+      "engine_modeling_note": "Previously satisfied only implicitly by the ข้อ 4 6m high-rise setback floor applying to every edge - nothing checked ข้อ 3's distinct 'continuous clear path all the way around the building' requirement on its own terms. Now has its own explicit checklist line in both designs via `fireTruckAccessSatisfied(setbacksByEdge, isHighRiseOrXl)` (`rules/engine.ts`), which requires every edge's setback to be >=6m once high-rise/XL."
     },
     "high_rise_specific_setback": {
       "clause": "ข้อ ๔",

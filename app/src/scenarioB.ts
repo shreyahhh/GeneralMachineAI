@@ -5,18 +5,19 @@ import {
   computeBylawOpenSpace,
   computeHighRiseOpenSpace,
   worstCaseOpenSpace,
-  effectiveRoadSetback,
-  effectiveNeighborSetback,
+  classifyBuilding,
   perimeterSetback,
   openingSetback,
   parkingSpacesRequired,
   officeParkingSpacesRequired,
   eiaRequired,
+  estimateResidentialUnits,
+  fireTruckAccessSatisfied,
 } from './rules/engine';
 import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorArea } from './geometry/envelope';
-import { slopedHeightBands, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
+import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
 import type { ChecklistItem, ScenarioInput } from './scenario';
-import { DEFAULT_SCENARIO_INPUT } from './scenario';
+import { DEFAULT_SCENARIO_INPUT, buildRoadModel } from './scenario';
 
 const ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M = 30;
 const TOWER_TO_PODIUM_FOOTPRINT_RATIO = 0.6;
@@ -57,7 +58,7 @@ export interface PodiumTowerResult {
 export function evaluatePodiumTowerScenario(
   input: ScenarioInput = DEFAULT_SCENARIO_INPUT
 ): PodiumTowerResult {
-  const { plot, roadFacingEdgeIndices, roadRowWidthM, buildingType } = input;
+  const { plot, roadRowWidthM, buildingType } = input;
   const { unitAreaSqm, floorToFloorM, parkingAreaPerSpaceSqm, netToGrossFactor } = input.assumptions;
   const isResidential = buildingType === 'residential';
   const plotAreaSqm = polygonAreaSqm(plot);
@@ -68,16 +69,15 @@ export function evaluatePodiumTowerScenario(
 
   const ring = plot.geometry.coordinates[0];
   const edgeCount = ring.length - 1;
-  const roadSetback = effectiveRoadSetback(road.rowWidthM, isHighRiseOrXlByFloorArea);
-  const neighborSetback = effectiveNeighborSetback(
-    Math.max(
-      perimeterSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M, plotAreaSqm),
-      openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
-    ),
-    isHighRiseOrXlByFloorArea
+  const neighborSetbackOrdinary = Math.max(
+    perimeterSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M, plotAreaSqm),
+    openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
   );
-  const setbacksByEdge = Array.from({ length: edgeCount }, (_, i) =>
-    roadFacingEdgeIndices.includes(i) ? roadSetback : neighborSetback
+  const { setbacksByEdge, roadGroups } = buildRoadModel(
+    edgeCount,
+    input,
+    isHighRiseOrXlByFloorArea,
+    neighborSetbackOrdinary
   );
 
   let podiumFootprint = insetPolygonVariable(plot, setbacksByEdge);
@@ -118,14 +118,12 @@ export function evaluatePodiumTowerScenario(
   let parkingFloorAreaSqm = 0;
   let requiredSpaces = 0;
   for (let pass = 0; pass < 2; pass++) {
-    // Net-to-gross applies ONLY to the unit-count estimate, not to the gross
-    // floor area the law itself defines and measures FAR/parking ratio against.
-    const netUpperFloorAreaSqm = upperFloorAreaSqm * netToGrossFactor;
     requiredSpaces = isResidential
       ? parkingSpacesRequired(
-          Array.from({ length: Math.floor(netUpperFloorAreaSqm / unitAreaSqm) }, () => ({
-            areaSqm: unitAreaSqm,
-          }))
+          Array.from(
+            { length: estimateResidentialUnits(upperFloorAreaSqm, netToGrossFactor, unitAreaSqm) },
+            () => ({ areaSqm: unitAreaSqm })
+          )
         )
       : officeParkingSpacesRequired(upperFloorAreaSqm);
     const neededParkingAreaSqm = requiredSpaces * parkingAreaPerSpaceSqm;
@@ -137,16 +135,10 @@ export function evaluatePodiumTowerScenario(
     ? Math.floor((podiumFloors * podiumFootprintAreaSqm) / parkingAreaPerSpaceSqm)
     : 0;
 
-  const towerFloors = floorsFromFloorArea(upperFloorAreaSqm, towerFootprintAreaSqm);
-  const towerHeightM = towerFloors * floorToFloorM;
-  const podiumHeightM = podiumFloors * floorToFloorM;
-  const totalHeightM = podiumHeightM + towerHeightM;
-
-  const actualUpperFloorAreaSqm = towerFloors * towerFootprintAreaSqm;
-  const totalFloorAreaSqm = parkingFloorAreaSqm + actualUpperFloorAreaSqm;
-  const estimatedUnits = isResidential
-    ? Math.floor((actualUpperFloorAreaSqm * netToGrossFactor) / unitAreaSqm)
-    : null;
+  let towerFloors = floorsFromFloorArea(upperFloorAreaSqm, towerFootprintAreaSqm);
+  let towerHeightM = towerFloors * floorToFloorM;
+  let podiumHeightM = podiumFloors * floorToFloorM;
+  let totalHeightM = podiumHeightM + towerHeightM;
 
   // ข้อ 49 is sloped, evaluated per point - apply it to both volumes
   // independently: the podium against its own height, and the tower against
@@ -155,17 +147,54 @@ export function evaluatePodiumTowerScenario(
   // Evaluating them independently (rather than modeling how the tower's
   // further-back position would relax ITS OWN cap further) is conservative,
   // not under-restrictive - a reasonable scoped approximation, not a guess.
-  const podiumHeightBands = podiumFootprint
-    ? slopedHeightBands(podiumFootprint, roadFacingEdgeIndices, roadSetback, road.rowWidthM, podiumHeightM)
+  let podiumHeightBands = podiumFootprint
+    ? slopedHeightBandsMultiRoad(podiumFootprint, roadGroups, podiumHeightM)
     : [];
-  const towerHeightBands = towerFootprint
-    ? slopedHeightBands(towerFootprint, roadFacingEdgeIndices, roadSetback, road.rowWidthM, totalHeightM)
+  let towerHeightBands = towerFootprint
+    ? slopedHeightBandsMultiRoad(towerFootprint, roadGroups, totalHeightM)
     : [];
-  const podiumCapM = worstBandCapHeightM(podiumHeightBands);
-  const towerCapM = worstBandCapHeightM(towerHeightBands);
+  let podiumCapM = worstBandCapHeightM(podiumHeightBands);
+  let towerCapM = worstBandCapHeightM(towerHeightBands);
+
+  // If the FAR-driven floor counts produce a height the sloped envelope
+  // doesn't allow anywhere (e.g. the narrow-soi side of a through lot caps
+  // height well below what the wide-road side alone would allow), the honest
+  // real-world response is fewer floors, not a design that silently violates
+  // ข้อ 49. Podium first (it sets the base the tower's absolute height adds
+  // to), then the tower against what's left of the cap above that base.
+  if (podiumFootprint && podiumHeightM > podiumCapM && floorToFloorM > 0) {
+    const cappedPodiumFloors = Math.max(0, Math.floor(podiumCapM / floorToFloorM));
+    if (cappedPodiumFloors < podiumFloors) {
+      podiumFloors = cappedPodiumFloors;
+      podiumHeightM = podiumFloors * floorToFloorM;
+    }
+  }
+  if (towerFootprint && podiumHeightM + towerHeightM > towerCapM && floorToFloorM > 0) {
+    const cappedTowerFloors = Math.max(0, Math.floor((towerCapM - podiumHeightM) / floorToFloorM));
+    if (cappedTowerFloors < towerFloors) {
+      towerFloors = cappedTowerFloors;
+      towerHeightM = towerFloors * floorToFloorM;
+    }
+  }
+  totalHeightM = podiumHeightM + towerHeightM;
+  if (podiumFootprint) podiumHeightBands = slopedHeightBandsMultiRoad(podiumFootprint, roadGroups, podiumHeightM);
+  if (towerFootprint) towerHeightBands = slopedHeightBandsMultiRoad(towerFootprint, roadGroups, totalHeightM);
+  podiumCapM = worstBandCapHeightM(podiumHeightBands);
+  towerCapM = worstBandCapHeightM(towerHeightBands);
   const maxAllowedHeightM = Math.min(podiumCapM, towerCapM);
   const heightPass = podiumHeightM <= podiumCapM && totalHeightM <= towerCapM;
+
+  const actualUpperFloorAreaSqm = towerFloors * towerFootprintAreaSqm;
+  const totalFloorAreaSqm = parkingFloorAreaSqm + actualUpperFloorAreaSqm;
+  const estimatedUnits = isResidential
+    ? estimateResidentialUnits(actualUpperFloorAreaSqm, netToGrossFactor, unitAreaSqm)
+    : null;
+  const classification = classifyBuilding(totalHeightM, totalFloorAreaSqm, podiumFootprintAreaSqm);
   const eia = { required: isResidential ? eiaRequired(estimatedUnits!, actualUpperFloorAreaSqm) : null };
+  // Checked at the podium's own setbacks - the ground-level perimeter a fire
+  // truck would actually drive. The recessed tower sits further in, so it
+  // doesn't narrow the at-grade encircling lane.
+  const fireLanePass = fireTruckAccessSatisfied(setbacksByEdge, classification.isHighRiseOrXl);
 
   const openSpacePass = providedOpenSpaceAtGradeSqm >= requiredOpenSpaceSqm;
   const parkingPass = providedParkingSpaces >= requiredSpaces;
@@ -190,6 +219,13 @@ export function evaluatePodiumTowerScenario(
       pass: heightPass,
       detail: `bma_bylaw_2544 ข้อ 49 (height <= 2x distance to the opposite curb, evaluated per point, not one flat number); floor-to-floor is a ${floorToFloorM}m design assumption (editable) - legal minimum is ${isResidential ? '2.60m' : '3.00m'} floor-to-floor, mr55_2543 ข้อ 22`,
     },
+    {
+      label: classification.isHighRiseOrXl
+        ? `Fire-truck access: ${fireLanePass ? 'every edge clears' : 'at least one edge is under'} the 6m encircling lane once high-rise/XL`
+        : 'Fire-truck access lane: not applicable (below high-rise/XL threshold)',
+      pass: fireLanePass,
+      detail: 'mr33_2535 ข้อ 3 - a continuous >=6m-wide clear path must encircle the building, not just a setback distance on paper; checked at the podium\'s ground-level perimeter across every edge',
+    },
     isResidential
       ? {
           label: `Parking: ${providedParkingSpaces} spaces provided across ${podiumFloors} podium floors vs ${requiredSpaces} required`,
@@ -207,11 +243,13 @@ export function evaluatePodiumTowerScenario(
             ? 'EIA filing required (unit count or floor area threshold met)'
             : 'No EIA filing required at this size',
           pass: true,
+          kind: 'notice',
           detail: 'MONRE Notification B.E. 2561 (residential/condo threshold)',
         }
       : {
           label: 'EIA trigger not modeled for office buildings',
           pass: true,
+          kind: 'notice',
           detail: 'Residential EIA threshold (80 units / 4,000 sqm) does not apply to office use; no office-specific threshold was confirmed in this research pass - flagged, not guessed',
         },
   ];

@@ -1,9 +1,24 @@
 import { describe, it, expect } from 'vitest';
-import { evaluateScenario, DEFAULT_ASSUMPTIONS } from './scenario';
+import * as turf from '@turf/turf';
+import { evaluateScenario, DEFAULT_SCENARIO_INPUT, DEFAULT_ASSUMPTIONS } from './scenario';
 import { evaluatePodiumTowerScenario } from './scenarioB';
 import { polygonAreaSqm } from './geometry/envelope';
 import { bylawRoadSetback } from './rules/engine';
 import { SAMPLE_PLOT_CORNER, CORNER_ROAD_FACING_EDGE_INDICES } from './data/samplePlotCorner';
+
+/** A fresh, never-before-used quad (simulating a user's own hand-drawn plot),
+ * built with geodesic translation so real-world distances are exact. */
+function freshDrawnQuad(sideM: number, lon = 100.49, lat = 13.73) {
+  const center = turf.point([lon, lat]);
+  const halfDiag = (sideM * Math.SQRT2) / 2;
+  const corner = (bearing: number) =>
+    turf.transformTranslate(center, halfDiag, bearing, { units: 'meters' }).geometry.coordinates;
+  const ne = corner(45);
+  const se = corner(135);
+  const sw = corner(225);
+  const nw = corner(315);
+  return turf.polygon([[ne, se, sw, nw, ne]]);
+}
 
 /**
  * Proves the pipeline is genuinely parameterized, not secretly hardwired to
@@ -54,7 +69,7 @@ describe('pipeline generalizes to a different plot shape and road width', () => 
     const r = evaluatePodiumTowerScenario(input);
     expect(r.podiumFootprint).not.toBeNull();
     expect(r.towerFootprintAreaSqm).toBeLessThan(r.podiumFootprintAreaSqm);
-    expect(r.checklist).toHaveLength(5);
+    expect(r.checklist).toHaveLength(6);
   });
 
   it('building type genuinely changes the open-space and parking rules, not just a label', () => {
@@ -69,5 +84,93 @@ describe('pipeline generalizes to a different plot shape and road width', () => 
     expect(residential.parking.estimatedUnits).not.toBeNull();
     expect(office.parking.estimatedUnits).toBeNull();
     expect(office.eia.required).toBeNull();
+  });
+});
+
+/**
+ * Directly checks for an "offset" bug class: the computed footprint should
+ * sit INSIDE the exact polygon just drawn, inset by roughly the same amount
+ * on every side when every edge shares the same setback - not shifted
+ * sideways, not poking outside the plot, and not still reflecting some other
+ * plot's geometry. Uses a brand-new quad, not SAMPLE_PLOT or
+ * SAMPLE_PLOT_CORNER, to stand in for "whatever the user just drew."
+ */
+describe('footprint matches a freshly drawn plot with no directional offset', () => {
+  const freshPlot = freshDrawnQuad(200);
+  const allEdgesRoadFacing = [0, 1, 2, 3]; // uniform setback on every side - easiest case to check for skew
+  const r = evaluateScenario({
+    plot: freshPlot,
+    roadFacingEdgeIndices: allEdgesRoadFacing,
+    roadRowWidthM: 73.37,
+    buildingType: 'residential',
+    assumptions: DEFAULT_ASSUMPTIONS,
+  });
+
+  it('produces a footprint fully contained within the plot that was just drawn - no protrusion', () => {
+    expect(r.footprint).not.toBeNull();
+    const outside = turf.difference(turf.featureCollection([r.footprint as any, freshPlot]));
+    const outsideAreaSqm = outside ? turf.area(outside) : 0;
+    expect(outsideAreaSqm).toBeLessThan(1); // rounding-level only, not a real protrusion
+  });
+
+  it('insets roughly evenly on every side when every edge shares the same setback - no directional skew', () => {
+    const plotRing = freshPlot.geometry.coordinates[0];
+    const footprintRing = (r.footprint as any).geometry.coordinates[0];
+    const distances = plotRing.slice(0, -1).map((_: any, i: number) => {
+      const mid = turf.midpoint(turf.point(plotRing[i]), turf.point(plotRing[i + 1]));
+      const nearest = turf.nearestPointOnLine(turf.lineString(footprintRing), mid);
+      return turf.distance(mid, nearest, { units: 'kilometers' }) * 1000;
+    });
+    const mean = distances.reduce((a: number, b: number) => a + b, 0) / distances.length;
+    for (const d of distances) {
+      // within 5% of the mean - rules out a sign-flip/directional bug, which
+      // would show one or more sides at a wildly different (or negative/zero) distance
+      expect(Math.abs(d - mean) / mean).toBeLessThan(0.05);
+    }
+  });
+});
+
+/**
+ * The through-lot default site (Krung Thon Buri Road on the north edge, Soi
+ * Krung Thonburi 6 on the south edge, both road-facing) is the main vehicle
+ * for the multi-road sloped envelope: ข้อ 49 uses whichever road is nearest
+ * at each point, so the envelope should run high near the wide main road and
+ * step down toward the narrow soi, and both designs must still clear every
+ * checklist line despite the much tighter cap on the soi side.
+ */
+describe('through-lot default site (two roads, two setback tiers, one sloped envelope)', () => {
+  it('each road gets its own Bylaw ข้อ 50 setback tier, not one shared width', () => {
+    const r = evaluateScenario();
+    const mainRoadEdge = DEFAULT_SCENARIO_INPUT.roadFacingEdgeIndices[0];
+    const soiEdge = DEFAULT_SCENARIO_INPUT.secondaryRoadFacingEdgeIndices![0];
+    // both happen to floor to the same 6m high-rise minimum on this plot
+    // (confirming the floor applies to both), but each is computed from its
+    // OWN road width independently, not copy-pasted from the other.
+    expect(r.setbacksByEdge[mainRoadEdge]).toBeGreaterThanOrEqual(6);
+    expect(r.setbacksByEdge[soiEdge]).toBeGreaterThanOrEqual(6);
+  });
+
+  it('the sloped envelope is high on the main-road side and tight on the soi side, not one flat number', () => {
+    const r = evaluateScenario();
+    const caps = r.heightBands.map((b) => b.capHeightM);
+    const highZoneCap = Math.max(...caps);
+    const lowZoneCap = Math.min(...caps);
+    expect(highZoneCap).toBeGreaterThan(100); // main road (77.7m) clears easily
+    expect(lowZoneCap).toBeLessThan(40); // soi (provisional 10m) is the real constraint
+    expect(lowZoneCap).toBeCloseTo(r.maxAllowedHeightM, 0); // the soi zone is what actually binds
+  });
+
+  it('Design A clears every binding checklist line on the through-lot default, auto-sizing under the soi-side cap', () => {
+    const r = evaluateScenario();
+    for (const item of r.checklist) {
+      if (item.kind !== 'notice') expect(item.pass).toBe(true);
+    }
+  });
+
+  it('Design B clears every binding checklist line on the through-lot default too, including the recessed tower', () => {
+    const r = evaluatePodiumTowerScenario();
+    for (const item of r.checklist) {
+      if (item.kind !== 'notice') expect(item.pass).toBe(true);
+    }
   });
 });

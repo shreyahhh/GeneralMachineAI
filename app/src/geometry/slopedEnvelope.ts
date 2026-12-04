@@ -94,3 +94,94 @@ export function slopedHeightBands(
 export function worstBandCapHeightM(bands: HeightBand[]): number {
   return bands.reduce((min, b) => Math.min(min, b.capHeightM), Infinity);
 }
+
+export interface RoadGroup {
+  edgeIndices: number[];
+  setbackM: number;
+  rowWidthM: number;
+}
+
+/**
+ * Multi-road version of slopedHeightBands, for a plot that fronts more than
+ * one public road at once (e.g. a through lot running from a main road to a
+ * soi behind it). Bylaw 2544 ข้อ 49 uses whichever road is NEAREST at each
+ * point, which for a through lot means the envelope runs high near the wide
+ * road and steps down toward the narrow one.
+ *
+ * Approximated as a one-time split of the footprint into per-road "nearest
+ * zones" at the geodesic midline between each group's edges (half the
+ * distance between the two roads' representative points, minus that group's
+ * own setback), then the proven single-road slopedHeightBands() is reused
+ * independently inside each zone. This is exact for two roughly-parallel
+ * opposite edges - the common through-lot case this was built for - and a
+ * documented scoped approximation for anything more exotic (an L-shaped or
+ * 3-road corner lot would need a fuller Voronoi partition, not attempted
+ * here; it falls back to treating the zones independently rather than
+ * crashing).
+ */
+export function slopedHeightBandsMultiRoad(
+  footprint: Feature<Polygon>,
+  roadGroups: RoadGroup[],
+  proposedHeightM: number,
+  bandCount = 4
+): HeightBand[] {
+  const groups = roadGroups.filter((g) => g.edgeIndices.length > 0);
+  if (groups.length === 0) return [{ footprint, capHeightM: Infinity }];
+  if (groups.length === 1) {
+    const g = groups[0];
+    return slopedHeightBands(footprint, g.edgeIndices, g.setbackM, g.rowWidthM, proposedHeightM, bandCount);
+  }
+
+  const ring = footprint.geometry.coordinates[0];
+  const edgeCount = ring.length - 1;
+  const groupMidpoint = (edgeIndices: number[]): [number, number] => {
+    const pts = edgeIndices.map((i) => turf.midpoint(turf.point(ring[i]), turf.point(ring[i + 1])));
+    return turf.center(turf.featureCollection(pts)).geometry.coordinates as [number, number];
+  };
+
+  let remaining: Feature<Polygon> | null = footprint;
+  const allBands: HeightBand[] = [];
+
+  for (let gi = 0; gi < groups.length; gi++) {
+    if (!remaining || polygonAreaSqm(remaining) <= 0) break;
+    const g = groups[gi];
+    const isLastGroup = gi === groups.length - 1;
+
+    let zone: Feature<Polygon | MultiPolygon> = remaining;
+    if (!isLastGroup) {
+      const myMid = groupMidpoint(g.edgeIndices);
+      const otherDistancesM = groups
+        .filter((_, j) => j !== gi)
+        .map(
+          (og) => turf.distance(turf.point(myMid), turf.point(groupMidpoint(og.edgeIndices)), { units: 'kilometers' }) * 1000
+        );
+      const depthToNearestOtherM = Math.min(...otherDistancesM);
+      const splitExtraM = Math.max(0, depthToNearestOtherM / 2 - g.setbackM);
+
+      const setbacks = Array.from({ length: edgeCount }, (_, e) => (g.edgeIndices.includes(e) ? splitExtraM : 0));
+      const beyondMyZone = insetPolygonVariable(footprint, setbacks);
+
+      if (beyondMyZone && polygonAreaSqm(beyondMyZone) > 0) {
+        zone = turf.difference(turf.featureCollection([remaining, beyondMyZone])) ?? remaining;
+        remaining = (turf.intersect(turf.featureCollection([beyondMyZone, remaining])) as Feature<Polygon>) ?? null;
+      } else {
+        remaining = null; // nothing left beyond this group's zone - it claims everything remaining
+      }
+    } else {
+      remaining = null;
+    }
+
+    if (zone && polygonAreaSqm(zone as Feature<Polygon>) > 0) {
+      if (zone.geometry.type === 'Polygon') {
+        allBands.push(...slopedHeightBands(zone as Feature<Polygon>, g.edgeIndices, g.setbackM, g.rowWidthM, proposedHeightM, bandCount));
+      } else {
+        // A MultiPolygon zone (split produced disjoint pieces) - fall back to
+        // one flat band at this group's own near-edge cap rather than risk
+        // mis-reading a MultiPolygon's ring structure as a single Polygon's.
+        allBands.push({ footprint: zone, capHeightM: allowedHeightByOppositeRoad(g.setbackM + g.rowWidthM) });
+      }
+    }
+  }
+
+  return allBands.length > 0 ? allBands : [{ footprint, capHeightM: Infinity }];
+}

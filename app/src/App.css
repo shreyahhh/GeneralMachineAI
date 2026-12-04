@@ -134,6 +134,15 @@ body,
   color: #f56565;
 }
 
+.checklist li.notice .icon {
+  color: #63b3ed;
+}
+
+.checklist li.notice .label {
+  font-weight: 400;
+  color: #d0d5db;
+}
+
 .checklist .label {
   font-weight: 500;
 }
@@ -161,6 +170,9 @@ body,
 
 .edge-list li {
   padding: 4px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .edge-list label {
@@ -170,11 +182,36 @@ body,
   cursor: pointer;
 }
 
+.edge-option {
+  font-size: 11px;
+  color: #9aa5b1;
+  flex-shrink: 0;
+}
+
+.edge-label {
+  color: #d0d5db;
+}
+
 .road-width-row {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 4px;
+}
+
+.preset-button {
+  background: rgba(246, 173, 85, 0.15);
+  color: #f6ad55;
+  border: 1px solid rgba(246, 173, 85, 0.4);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.preset-button:hover {
+  background: rgba(246, 173, 85, 0.25);
 }
 
 .road-width-row input[type='number'] {

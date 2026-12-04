@@ -1,5 +1,5 @@
 import type { Feature, Polygon } from 'geojson';
-import { SAMPLE_PLOT, ROAD_FACING_EDGE_INDICES } from './data/samplePlot';
+import { THROUGH_LOT_PLOT, MAIN_ROAD_FACING_EDGE_INDICES, SOI_FACING_EDGE_INDICES } from './data/throughLotPlot';
 import {
   SITE,
   DEFAULT_FLOOR_TO_FLOOR_M,
@@ -21,6 +21,8 @@ import {
   parkingSpacesRequired,
   officeParkingSpacesRequired,
   eiaRequired,
+  estimateResidentialUnits,
+  fireTruckAccessSatisfied,
 } from './rules/engine';
 import {
   polygonAreaSqm,
@@ -28,7 +30,12 @@ import {
   floorsFromFloorArea,
   shrinkToArea,
 } from './geometry/envelope';
-import { slopedHeightBands, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
+import {
+  slopedHeightBandsMultiRoad,
+  worstBandCapHeightM,
+  type HeightBand,
+  type RoadGroup,
+} from './geometry/slopedEnvelope';
 
 // Neighbor-edge setback tiers (perimeter >15m, opening >9m) both max out well
 // below any realistic tower height, so a conservative "assume tall" guess here
@@ -54,6 +61,8 @@ export interface ChecklistItem {
   label: string;
   pass: boolean;
   detail: string;
+  /** 'notice' = informational (e.g. a filing requirement), not a pass/fail legal gate. Defaults to 'check'. */
+  kind?: 'check' | 'notice';
 }
 
 export type BuildingType = 'residential' | 'office';
@@ -89,17 +98,66 @@ export interface ScenarioInput {
   plot: Feature<Polygon>;
   roadFacingEdgeIndices: number[];
   roadRowWidthM: number;
+  /** Optional second road (e.g. a through lot running from a main road to a
+   * soi behind it). Each road gets its own Bylaw ข้อ 50 setback tier, and
+   * ข้อ 49's sloped height envelope uses whichever road is nearest at each
+   * point - undefined/empty means an ordinary single-road plot, unchanged
+   * from before this was added. */
+  secondaryRoadFacingEdgeIndices?: number[];
+  secondaryRoadRowWidthM?: number;
   buildingType: BuildingType;
   assumptions: ScenarioAssumptions;
 }
 
+/**
+ * Default site as of 2026-12-04: a through lot between Krung Thon Buri Road
+ * (main road, north) and Soi Krung Thonburi 6 (south) - replacing the earlier
+ * single-frontage pentagon (still available as SAMPLE_PLOT/ROAD_FACING_EDGE_INDICES
+ * for anything that still wants the old single-road fixture).
+ */
 export const DEFAULT_SCENARIO_INPUT: ScenarioInput = {
-  plot: SAMPLE_PLOT,
-  roadFacingEdgeIndices: ROAD_FACING_EDGE_INDICES,
+  plot: THROUGH_LOT_PLOT,
+  roadFacingEdgeIndices: MAIN_ROAD_FACING_EDGE_INDICES,
   roadRowWidthM: SITE.roadRowWidthM,
+  secondaryRoadFacingEdgeIndices: SOI_FACING_EDGE_INDICES,
+  secondaryRoadRowWidthM: SITE.soiRowWidthM,
   buildingType: 'residential',
   assumptions: DEFAULT_ASSUMPTIONS,
 };
+
+/** Builds the per-edge setback array and the road-group list used by the
+ * sloped-envelope calc, shared by both designs so the two-road handling
+ * can't drift apart between them. */
+export function buildRoadModel(
+  edgeCount: number,
+  input: Pick<
+    ScenarioInput,
+    'roadFacingEdgeIndices' | 'roadRowWidthM' | 'secondaryRoadFacingEdgeIndices' | 'secondaryRoadRowWidthM'
+  >,
+  isHighRiseOrXl: boolean,
+  neighborSetbackOrdinaryM: number
+): { setbacksByEdge: number[]; roadGroups: RoadGroup[] } {
+  const primarySetbackM = effectiveRoadSetback(input.roadRowWidthM, isHighRiseOrXl);
+  const secondaryEdges = input.secondaryRoadFacingEdgeIndices ?? [];
+  const secondarySetbackM =
+    secondaryEdges.length > 0 ? effectiveRoadSetback(input.secondaryRoadRowWidthM ?? 0, isHighRiseOrXl) : 0;
+  const neighborSetbackM = effectiveNeighborSetback(neighborSetbackOrdinaryM, isHighRiseOrXl);
+
+  const setbacksByEdge = Array.from({ length: edgeCount }, (_, i) => {
+    if (input.roadFacingEdgeIndices.includes(i)) return primarySetbackM;
+    if (secondaryEdges.includes(i)) return secondarySetbackM;
+    return neighborSetbackM;
+  });
+
+  const roadGroups: RoadGroup[] = [
+    { edgeIndices: input.roadFacingEdgeIndices, setbackM: primarySetbackM, rowWidthM: input.roadRowWidthM },
+  ];
+  if (secondaryEdges.length > 0) {
+    roadGroups.push({ edgeIndices: secondaryEdges, setbackM: secondarySetbackM, rowWidthM: input.secondaryRoadRowWidthM ?? 0 });
+  }
+
+  return { setbacksByEdge, roadGroups };
+}
 
 /**
  * Parameterized so a future plot-drawing UI can pass in a user-drawn polygon
@@ -107,7 +165,7 @@ export const DEFAULT_SCENARIO_INPUT: ScenarioInput = {
  * point is already generic per-edge geometry, not specific to one plot shape.
  */
 export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT): ScenarioResult {
-  const { plot, roadFacingEdgeIndices, roadRowWidthM, buildingType } = input;
+  const { plot, roadRowWidthM, buildingType } = input;
   const { unitAreaSqm, floorToFloorM, parkingAreaPerSpaceSqm, netToGrossFactor } = input.assumptions;
   const isResidential = buildingType === 'residential';
   const plotAreaSqm = polygonAreaSqm(plot);
@@ -120,18 +178,17 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
 
   const ring = plot.geometry.coordinates[0];
   const edgeCount = ring.length - 1;
-  const roadSetback = effectiveRoadSetback(road.rowWidthM, isHighRiseOrXlByFloorArea);
   // MR33 ข้อ 4 floors EVERY edge at 6m once high-rise/XL, not just road-facing
   // ones - an earlier draft only applied the 6m floor via effectiveRoadSetback.
-  const neighborSetback = effectiveNeighborSetback(
-    Math.max(
-      perimeterSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M, plotAreaSqm),
-      openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
-    ),
-    isHighRiseOrXlByFloorArea
+  const neighborSetbackOrdinary = Math.max(
+    perimeterSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M, plotAreaSqm),
+    openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
   );
-  const setbacksByEdge = Array.from({ length: edgeCount }, (_, i) =>
-    roadFacingEdgeIndices.includes(i) ? roadSetback : neighborSetback
+  const { setbacksByEdge, roadGroups } = buildRoadModel(
+    edgeCount,
+    input,
+    isHighRiseOrXlByFloorArea,
+    neighborSetbackOrdinary
   );
 
   let footprint = insetPolygonVariable(plot, setbacksByEdge);
@@ -159,19 +216,37 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
     footprintAreaSqm = footprint ? polygonAreaSqm(footprint) : 0;
   }
 
-  const floors = floorsFromFloorArea(far.effectiveMaxFloorAreaSqm, footprintAreaSqm);
-  const heightM = floors * floorToFloorM;
+  let floors = floorsFromFloorArea(far.effectiveMaxFloorAreaSqm, footprintAreaSqm);
+  let heightM = floors * floorToFloorM;
+
+  // bma_bylaw_2544 ข้อ 49 is a SLOPED constraint (height <= 2x distance to the
+  // opposite curb, evaluated at every point of the building, using whichever
+  // road is nearest), not one flat number - compute it as stepped bands
+  // rather than a single worst-case figure that then gets rendered as a
+  // flat-topped box blind to the slope. Handles a through lot (two roadGroups,
+  // e.g. a narrow soi behind a wide main road) the same way as a single-road
+  // plot - see slopedHeightBandsMultiRoad.
+  let heightBands = footprint ? slopedHeightBandsMultiRoad(footprint, roadGroups, heightM) : [];
+  let maxAllowedHeightM = worstBandCapHeightM(heightBands);
+
+  // If the FAR-driven floor count produces a height the sloped envelope
+  // doesn't allow anywhere (e.g. the narrow-soi side of a through lot caps
+  // height well below what a wide-road-only site would allow), the honest
+  // real-world response is fewer floors, not a design that silently violates
+  // ข้อ 49 - shrink to fit under the binding cap, then re-derive the bands at
+  // the new (lower, now-compliant) height for accurate reporting/rendering.
+  if (footprint && heightM > maxAllowedHeightM && floorToFloorM > 0) {
+    const cappedFloors = Math.max(0, Math.floor(maxAllowedHeightM / floorToFloorM));
+    if (cappedFloors < floors) {
+      floors = cappedFloors;
+      heightM = floors * floorToFloorM;
+      heightBands = slopedHeightBandsMultiRoad(footprint, roadGroups, heightM);
+      maxAllowedHeightM = worstBandCapHeightM(heightBands);
+    }
+  }
   const totalFloorAreaSqm = floors * footprintAreaSqm;
 
   const classification = classifyBuilding(heightM, totalFloorAreaSqm, footprintAreaSqm);
-  // bma_bylaw_2544 ข้อ 49 is a SLOPED constraint (height <= 2x distance to the
-  // opposite curb, evaluated at every point of the building), not one flat
-  // number - compute it as stepped bands rather than a single worst-case
-  // figure that then gets rendered as a flat-topped box blind to the slope.
-  const heightBands = footprint
-    ? slopedHeightBands(footprint, roadFacingEdgeIndices, roadSetback, road.rowWidthM, heightM)
-    : [];
-  const maxAllowedHeightM = worstBandCapHeightM(heightBands);
 
   // Net parking out of the FAR budget by reserving the bottom N floors of this
   // same slim footprint for parking, rather than leaving parking's location
@@ -185,15 +260,12 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   let requiredSpaces = 0;
   for (let pass = 0; pass < 2; pass++) {
     const upperFloorAreaAtPass = upperFloors * footprintAreaSqm;
-    // Net-to-gross applies ONLY to the unit-count estimate (and whatever is
-    // derived from unit count) - not to the gross floor area the law itself
-    // defines and measures FAR/the office area-based parking ratio against.
-    const netUpperFloorAreaAtPass = upperFloorAreaAtPass * netToGrossFactor;
     requiredSpaces = isResidential
       ? parkingSpacesRequired(
-          Array.from({ length: Math.floor(netUpperFloorAreaAtPass / unitAreaSqm) }, () => ({
-            areaSqm: unitAreaSqm,
-          }))
+          Array.from(
+            { length: estimateResidentialUnits(upperFloorAreaAtPass, netToGrossFactor, unitAreaSqm) },
+            () => ({ areaSqm: unitAreaSqm })
+          )
         )
       : officeParkingSpacesRequired(upperFloorAreaAtPass);
     const neededParkingAreaSqm = requiredSpaces * parkingAreaPerSpaceSqm;
@@ -205,15 +277,17 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
     : 0;
   const parkingPass = providedParkingSpaces >= requiredSpaces;
   const upperFloorAreaSqm = upperFloors * footprintAreaSqm;
-  const netUpperFloorAreaSqm = upperFloorAreaSqm * netToGrossFactor;
 
   const zoningOsr = computeZoningOsr(totalFloorAreaSqm);
   const highRiseOsr = computeHighRiseOpenSpace(plotAreaSqm, isResidential, classification.isHighRiseOrXl);
   const worstOsr = worstCaseOpenSpace([zoningOsr, bylawOsr, highRiseOsr]);
   const providedOpenSpaceSqm = plotAreaSqm - footprintAreaSqm;
 
-  const estimatedUnits = isResidential ? Math.floor(netUpperFloorAreaSqm / unitAreaSqm) : null;
+  const estimatedUnits = isResidential
+    ? estimateResidentialUnits(upperFloorAreaSqm, netToGrossFactor, unitAreaSqm)
+    : null;
   const eia = { required: isResidential ? eiaRequired(estimatedUnits!, upperFloorAreaSqm) : null };
+  const fireLanePass = fireTruckAccessSatisfied(setbacksByEdge, classification.isHighRiseOrXl);
 
   const openSpacePercent = isResidential
     ? 'residential: 30% of plot (ข้อ 52(1)/MR33 ข้อ 6(1))'
@@ -236,6 +310,13 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
       pass: heightM <= maxAllowedHeightM,
       detail: `bma_bylaw_2544 ข้อ 49 (height <= 2x distance to the opposite curb, evaluated per point, not one flat number); floor-to-floor is a ${floorToFloorM}m design assumption (editable) - legal minimum is ${isResidential ? '2.60m' : '3.00m'} floor-to-floor, mr55_2543 ข้อ 22`,
     },
+    {
+      label: classification.isHighRiseOrXl
+        ? `Fire-truck access: ${fireLanePass ? 'every edge clears' : 'at least one edge is under'} the 6m encircling lane once high-rise/XL`
+        : 'Fire-truck access lane: not applicable (below high-rise/XL threshold)',
+      pass: fireLanePass,
+      detail: 'mr33_2535 ข้อ 3 - a continuous >=6m-wide clear path must encircle the building, not just a setback distance on paper; checked across every edge, not assumed from the setback fix alone',
+    },
     isResidential
       ? {
           label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required for ~${estimatedUnits} estimated units`,
@@ -253,11 +334,13 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
             ? 'EIA filing required (unit count or floor area threshold met)'
             : 'No EIA filing required at this size',
           pass: true,
+          kind: 'notice', // a filing-requirement notice, not a pass/fail legal gate
           detail: 'MONRE Notification B.E. 2561 (residential/condo threshold)',
         }
       : {
           label: 'EIA trigger not modeled for office buildings',
           pass: true,
+          kind: 'notice',
           detail: 'Residential EIA threshold (80 units / 4,000 sqm) does not apply to office use; no office-specific threshold was confirmed in this research pass - flagged, not guessed',
         },
   ];

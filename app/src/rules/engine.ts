@@ -189,3 +189,26 @@ export function officeParkingSpacesRequired(totalFloorAreaSqm: number): number {
 export function eiaRequired(unitCount: number, totalFloorAreaSqm: number): boolean {
   return unitCount >= EIA_TRIGGER.minUnits || totalFloorAreaSqm >= EIA_TRIGGER.minFloorAreaSqm;
 }
+
+// Shared by both designs - previously each inlined this formula separately,
+// which is how they could silently drift apart. Net-to-gross converts the
+// legally-defined GROSS floor area (what FAR/parking ratios are measured
+// against) into an estimate of net sellable/usable area before dividing by
+// an assumed unit size - this is the only place that conversion happens.
+export function estimateResidentialUnits(
+  grossFloorAreaSqm: number,
+  netToGrossFactor: number,
+  unitAreaSqm: number
+): number {
+  return Math.floor((grossFloorAreaSqm * netToGrossFactor) / unitAreaSqm);
+}
+
+// MR33 ข้อ 3: once high-rise/XL, a clear 6m-wide fire-truck access route must
+// encircle the building. This is a path requirement (vehicle access all the
+// way around), not merely "some edge has a 6m setback" - checking the
+// MINIMUM setback across every edge once high-rise/XL is the correct proxy
+// for whether a continuous 6m-wide clearance exists on all sides.
+export function fireTruckAccessSatisfied(setbacksByEdge: number[], isHighRiseOrXl: boolean): boolean {
+  if (!isHighRiseOrXl) return true; // ข้อ 3 only applies to high-rise/XL buildings
+  return setbacksByEdge.every((s) => s >= MR33.fireTruckAccessRoadWidthM);
+}

@@ -6,7 +6,11 @@ import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
 import * as turf from '@turf/turf';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { SITE, MIN_ROOM_HEIGHT } from './rules/constants';
-import { SAMPLE_PLOT, ROAD_FACING_EDGE_INDICES } from './data/samplePlot';
+import {
+  THROUGH_LOT_PLOT,
+  MAIN_ROAD_FACING_EDGE_INDICES,
+  SOI_FACING_EDGE_INDICES,
+} from './data/throughLotPlot';
 import {
   evaluateScenario,
   DEFAULT_ASSUMPTIONS,
@@ -65,6 +69,11 @@ function massingFeaturesFor(design: Design, a: ScenarioResult, b: PodiumTowerRes
   return features;
 }
 
+/** The outermost at-grade footprint for the current design - what a plan-view (top-down) silhouette looks like. */
+function groundFootprintFor(design: Design, a: ScenarioResult, b: PodiumTowerResult): Feature<Polygon> | null {
+  return design === 'A' ? a.footprint : b.podiumFootprint;
+}
+
 function statsFor(design: Design, a: ScenarioResult, b: PodiumTowerResult) {
   if (design === 'A') {
     return [
@@ -96,12 +105,16 @@ function plotEdges(plot: Feature<Polygon>): { index: number; lengthM: number }[]
   }));
 }
 
-function roadEdgeFeatures(plot: Feature<Polygon>, roadFacingEdgeIndices: number[]) {
+function roadEdgeFeatures(plot: Feature<Polygon>, mainIndices: number[], secondaryIndices: number[]) {
   const ring = plot.geometry.coordinates[0];
   const edgeCount = ring.length - 1;
-  return roadFacingEdgeIndices
+  const main = mainIndices
     .filter((i) => i >= 0 && i < edgeCount)
-    .map((i) => turf.lineString([ring[i], ring[i + 1]]));
+    .map((i) => turf.lineString([ring[i], ring[i + 1]], { group: 'main' }));
+  const secondary = secondaryIndices
+    .filter((i) => i >= 0 && i < edgeCount)
+    .map((i) => turf.lineString([ring[i], ring[i + 1]], { group: 'secondary' }));
+  return [...main, ...secondary];
 }
 
 function App() {
@@ -111,10 +124,15 @@ function App() {
   const drawnFeatureIdRef = useRef<string | number | null>(null);
 
   const [design, setDesign] = useState<Design>('A');
-  const [plot, setPlot] = useState<Feature<Polygon>>(SAMPLE_PLOT);
+  const [plot, setPlot] = useState<Feature<Polygon>>(THROUGH_LOT_PLOT);
   const [isUserPlot, setIsUserPlot] = useState(false);
-  const [roadFacingEdgeIndices, setRoadFacingEdgeIndices] = useState<number[]>(ROAD_FACING_EDGE_INDICES);
+  const [roadFacingEdgeIndices, setRoadFacingEdgeIndices] = useState<number[]>(MAIN_ROAD_FACING_EDGE_INDICES);
   const [roadRowWidthM, setRoadRowWidthM] = useState<number>(SITE.roadRowWidthM);
+  // Optional second road (e.g. a through lot running from a main road to a
+  // soi behind it) - [] means no edges are marked as the secondary road.
+  const [secondaryRoadFacingEdgeIndices, setSecondaryRoadFacingEdgeIndices] =
+    useState<number[]>(SOI_FACING_EDGE_INDICES);
+  const [secondaryRoadRowWidthM, setSecondaryRoadRowWidthM] = useState<number>(SITE.soiRowWidthM);
   const [buildingType, setBuildingType] = useState<BuildingType>('residential');
   const [isDrawing, setIsDrawing] = useState(false);
   const [assumptions, setAssumptions] = useState<ScenarioAssumptions>(DEFAULT_ASSUMPTIONS);
@@ -137,8 +155,24 @@ function App() {
   }, [edges.length]);
 
   const scenarioInput = useMemo(
-    () => ({ plot, roadFacingEdgeIndices, roadRowWidthM, buildingType, assumptions }),
-    [plot, roadFacingEdgeIndices, roadRowWidthM, buildingType, assumptions]
+    () => ({
+      plot,
+      roadFacingEdgeIndices,
+      roadRowWidthM,
+      secondaryRoadFacingEdgeIndices,
+      secondaryRoadRowWidthM,
+      buildingType,
+      assumptions,
+    }),
+    [
+      plot,
+      roadFacingEdgeIndices,
+      roadRowWidthM,
+      secondaryRoadFacingEdgeIndices,
+      secondaryRoadRowWidthM,
+      buildingType,
+      assumptions,
+    ]
   );
   const scenarioA = useMemo(() => evaluateScenario(scenarioInput), [scenarioInput]);
   const scenarioB = useMemo(() => evaluatePodiumTowerScenario(scenarioInput), [scenarioInput]);
@@ -160,7 +194,7 @@ function App() {
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 
     map.on('load', () => {
-      map.addSource('plot', { type: 'geojson', data: SAMPLE_PLOT });
+      map.addSource('plot', { type: 'geojson', data: THROUGH_LOT_PLOT });
       map.addLayer({
         id: 'plot-outline',
         type: 'line',
@@ -179,7 +213,26 @@ function App() {
         id: 'road-edges-line',
         type: 'line',
         source: 'road-edges',
-        paint: { 'line-color': '#ff4d4d', 'line-width': 5 },
+        // main road in red, secondary road (e.g. a through lot's soi) in orange
+        paint: {
+          'line-color': ['case', ['==', ['get', 'group'], 'secondary'], '#f6ad55', '#ff4d4d'],
+          'line-width': 5,
+        },
+      });
+
+      // A flat, ground-level outline of the buildable footprint, independent
+      // of the (tall, pitched-camera-displaced) extrusion above it. A tall
+      // extrusion's roof can appear visually offset from its own ground
+      // footprint purely from 3D perspective at a steep camera pitch - this
+      // gives an unambiguous ground-truth reference that always sits exactly
+      // under the extrusion's base, confirming the footprint itself is
+      // correctly positioned inside the drawn plot regardless of viewing angle.
+      map.addSource('footprint-outline', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'footprint-outline-line',
+        type: 'line',
+        source: 'footprint-outline',
+        paint: { 'line-color': '#4fd1c5', 'line-width': 2, 'line-dasharray': [2, 1] },
       });
 
       map.addSource('envelope', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -227,6 +280,7 @@ function App() {
         setPlot(feature as Feature<Polygon>);
         setIsUserPlot(true);
         setRoadFacingEdgeIndices([0]); // sane default; user adjusts via the edge list
+        setSecondaryRoadFacingEdgeIndices([]); // a fresh draw starts single-road; mark a second edge if it's a through lot
         setIsDrawing(false);
         draw.setMode('select');
         draw.selectFeature(id);
@@ -246,6 +300,7 @@ function App() {
           // selection over rather than silently keep a now-wrong one.
           edgeCountRef.current = newEdgeCount;
           setRoadFacingEdgeIndices([0]);
+          setSecondaryRoadFacingEdgeIndices([]);
         }
         setPlot(feature as Feature<Polygon>);
       });
@@ -271,7 +326,16 @@ function App() {
       if (edgeSource) {
         edgeSource.setData({
           type: 'FeatureCollection',
-          features: roadEdgeFeatures(plot, roadFacingEdgeIndices) as any,
+          features: roadEdgeFeatures(plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices) as any,
+        });
+      }
+
+      const footprintOutlineSource = map.getSource('footprint-outline') as maplibregl.GeoJSONSource | undefined;
+      if (footprintOutlineSource) {
+        const groundFootprint = groundFootprintFor(design, scenarioA, scenarioB);
+        footprintOutlineSource.setData({
+          type: 'FeatureCollection',
+          features: groundFootprint ? [groundFootprint as any] : [],
         });
       }
 
@@ -289,7 +353,7 @@ function App() {
     };
     if (map.isStyleLoaded()) apply();
     else map.once('load', apply);
-  }, [design, scenarioA, scenarioB, plot, roadFacingEdgeIndices]);
+  }, [design, scenarioA, scenarioB, plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices]);
 
   const startDrawingPlot = () => {
     const draw = drawRef.current;
@@ -313,14 +377,29 @@ function App() {
     drawnFeatureIdRef.current = null;
     setIsDrawing(false);
     setIsUserPlot(false);
-    setPlot(SAMPLE_PLOT);
-    setRoadFacingEdgeIndices(ROAD_FACING_EDGE_INDICES);
+    setPlot(THROUGH_LOT_PLOT);
+    setRoadFacingEdgeIndices(MAIN_ROAD_FACING_EDGE_INDICES);
+    setRoadRowWidthM(SITE.roadRowWidthM);
+    setSecondaryRoadFacingEdgeIndices(SOI_FACING_EDGE_INDICES);
+    setSecondaryRoadRowWidthM(SITE.soiRowWidthM);
   };
 
-  const toggleRoadEdge = (index: number) => {
+  const applyNarrowSoiPreset = () => setSecondaryRoadRowWidthM(6);
+
+  // Each edge can front the main road, the secondary road (soi), or neither
+  // (neighbor) - never both at once, so selecting one clears the other.
+  const toggleMainRoadEdge = (index: number) => {
     setRoadFacingEdgeIndices((prev) =>
       prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index].sort((a, b) => a - b)
     );
+    setSecondaryRoadFacingEdgeIndices((prev) => prev.filter((i) => i !== index));
+  };
+
+  const toggleSecondaryRoadEdge = (index: number) => {
+    setSecondaryRoadFacingEdgeIndices((prev) =>
+      prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index].sort((a, b) => a - b)
+    );
+    setRoadFacingEdgeIndices((prev) => prev.filter((i) => i !== index));
   };
 
   const stats = statsFor(design, scenarioA, scenarioB);
@@ -333,7 +412,8 @@ function App() {
       <div className="panel">
         <h1>Krung Thon Buri Road — Y.8 feasibility</h1>
         <p className="subtitle">
-          Zone Y.8 (brown) · plot {plotAreaSqm.toFixed(0)} sqm · road ROW {roadRowWidthM} m
+          Zone Y.8 (brown) · plot {plotAreaSqm.toFixed(0)} sqm · main road {roadRowWidthM} m
+          {secondaryRoadFacingEdgeIndices.length > 0 ? ` · soi ${secondaryRoadRowWidthM} m` : ''}
         </p>
 
         <h2>Plot</h2>
@@ -342,7 +422,7 @@ function App() {
             {isDrawing ? 'Click map to draw…' : isUserPlot ? 'Redraw plot' : 'Draw your own plot'}
           </button>
           <button onClick={resetToSamplePlot} disabled={!isUserPlot && !isDrawing}>
-            Reset to sample
+            Reset to default
           </button>
         </div>
         {isDrawing && (
@@ -354,20 +434,33 @@ function App() {
 
         <h2>Road-facing edges</h2>
         <p className="note" style={{ marginTop: 0 }}>
-          Tick every edge of the plot that fronts the public road - this drives the road setback (vs. the
-          neighbor setback on the other edges) and is shown in red on the map.
+          Mark each edge as the main road (red), a second road such as a soi behind the plot (orange), or
+          leave it unmarked for a neighboring lot. Each road gets its own setback and its own opposite-road
+          height ceiling - ข้อ 49 uses whichever road is nearest at each point, so the envelope runs high near
+          the main road and steps down toward a narrower soi.
         </p>
         <ul className="edge-list">
           {edges.map((e) => (
             <li key={e.index}>
-              <label>
+              <label className="edge-option">
                 <input
                   type="checkbox"
                   checked={roadFacingEdgeIndices.includes(e.index)}
-                  onChange={() => toggleRoadEdge(e.index)}
+                  onChange={() => toggleMainRoadEdge(e.index)}
                 />
-                Edge {e.index + 1} · {e.lengthM.toFixed(1)} m
+                Main
               </label>
+              <label className="edge-option">
+                <input
+                  type="checkbox"
+                  checked={secondaryRoadFacingEdgeIndices.includes(e.index)}
+                  onChange={() => toggleSecondaryRoadEdge(e.index)}
+                />
+                Soi
+              </label>
+              <span className="edge-label">
+                Edge {e.index + 1} · {e.lengthM.toFixed(1)} m
+              </span>
             </li>
           ))}
         </ul>
@@ -381,13 +474,36 @@ function App() {
             value={roadRowWidthM}
             onChange={(ev) => setRoadRowWidthM(Math.max(0, Number(ev.target.value) || 0))}
           />
-          <span>m (ROW)</span>
+          <span>m main road (ROW)</span>
         </div>
         <p className="note" style={{ marginTop: 4 }}>
-          Default {SITE.roadRowWidthM} m is Krung Thon Buri Road, measured by the user via Google Maps - a
-          judgment call, not a surveyed figure (see docs/decisions.md). Changing it re-runs every
-          width-dependent rule (Bylaw ข้อ 50, MR33 ข้อ 2, ข้อ 49) immediately.
+          77.7 m is the user's own satellite property-line-to-property-line measurement (±3 m) at this
+          location - a different methodology than an earlier 73.37 m Google-Maps-tool reading elsewhere on
+          the same road (see docs/decisions.md). Changing it re-runs every width-dependent rule (Bylaw ข้อ 50,
+          MR33 ข้อ 2, ข้อ 49) immediately.
         </p>
+        {secondaryRoadFacingEdgeIndices.length > 0 && (
+          <>
+            <div className="road-width-row">
+              <input
+                type="number"
+                min={0}
+                step={0.1}
+                value={secondaryRoadRowWidthM}
+                onChange={(ev) => setSecondaryRoadRowWidthM(Math.max(0, Number(ev.target.value) || 0))}
+              />
+              <span>m soi (ROW)</span>
+              <button className="preset-button" onClick={applyNarrowSoiPreset}>
+                Narrow soi (6m)
+              </button>
+            </div>
+            <p className="note" style={{ marginTop: 4 }}>
+              10 m is a provisional judgment call for Soi Krung Thonburi 6 - NOT independently verified (an
+              OSM lookup was attempted and did not return a confirmed width in time). The preset snaps it to
+              6m so the stepped envelope on the soi side is immediately visible.
+            </p>
+          </>
+        )}
 
         <h2>Building type</h2>
         <div className="design-toggle">
@@ -466,10 +582,10 @@ function App() {
         <h2>Design</h2>
         <div className="design-toggle">
           <button className={design === 'A' ? 'active' : ''} onClick={() => setDesign('A')}>
-            Design A — slim tower
+            Design A — full-footprint tower
           </button>
           <button className={design === 'B' ? 'active' : ''} onClick={() => setDesign('B')}>
-            Design B — podium + tower
+            Design B — podium + recessed tower
           </button>
         </div>
 
@@ -484,21 +600,24 @@ function App() {
 
         <h2>Pass / fail checklist</h2>
         <ul className="checklist">
-          {checklist.map((item, i) => (
-            <li key={i} className={item.pass ? 'pass' : 'fail'}>
-              <span className="icon">{item.pass ? '✓' : '✗'}</span>
-              <div>
-                <div className="label">{item.label}</div>
-                <div className="detail">{item.detail}</div>
-              </div>
-            </li>
-          ))}
+          {checklist.map((item, i) => {
+            const isNotice = item.kind === 'notice';
+            return (
+              <li key={i} className={isNotice ? 'notice' : item.pass ? 'pass' : 'fail'}>
+                <span className="icon">{isNotice ? 'ℹ' : item.pass ? '✓' : '✗'}</span>
+                <div>
+                  <div className="label">{item.label}</div>
+                  <div className="detail">{item.detail}</div>
+                </div>
+              </li>
+            );
+          })}
         </ul>
 
         <p className="note">
           {isUserPlot
             ? 'Custom plot you drew - every figure above is recomputed live from its real shape.'
-            : 'Placeholder sample plot (not a surveyed parcel) - draw your own above to replace it.'}{' '}
+            : 'Default through-lot site (Krung Thon Buri Road to Soi Krung Thonburi 6) - positioned from a satellite screenshot, not a surveyed parcel. Draw your own above to replace it.'}{' '}
           See docs/decisions.md and PROGRESS.md for everything this tool still assumes vs. cites.
         </p>
       </div>

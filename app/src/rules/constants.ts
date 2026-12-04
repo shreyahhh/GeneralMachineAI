@@ -131,9 +131,22 @@ export const EIA_TRIGGER = {
 export const FAR_BONUS_CAP_PERCENT = 20; // zoning_plan_2556 ข้อ 51-57, optional, stacked, capped
 
 export const SITE = {
-  name: 'Krung Thon Buri Road, Khlong San',
+  name: 'Krung Thon Buri Road near Soi Krung Thonburi 6, Khlong San',
   zone: 'Y.8',
   lat: 13.7196,
   lon: 100.5106,
-  roadRowWidthM: 73.37, // user-measured; see docs/decisions.md for the judgment call on counting the canal
+  // Superseded 2026-12-04: new default site is a through lot between Krung
+  // Thon Buri Road (main, north edge) and Soi Krung Thonburi 6 (south edge).
+  // 77.70m is the user's own satellite property-line-to-property-line
+  // measurement (±3m) at this specific location - a different methodology
+  // than the earlier 73.37m Google-Maps-tool reading at a different point
+  // along the same road. See docs/decisions.md for both measurements and why
+  // the gap between them doesn't change any rule outcome on this site.
+  roadRowWidthM: 77.7,
+  // Soi Krung Thonburi 6 width - NOT independently verified (OSM lookup
+  // attempted, did not return a confirmed figure in time). Provisional
+  // judgment call: 10m, chosen as a legally-meaningful round figure (the
+  // Bylaw ข้อ 50 / MR33 ข้อ 2 "10m" tier boundary), clearly flagged as
+  // unverified pending field confirmation. See docs/decisions.md.
+  soiRowWidthM: 10,
 } as const;

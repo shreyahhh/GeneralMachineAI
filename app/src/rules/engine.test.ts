@@ -14,6 +14,8 @@ import {
   allowedHeightByOppositeRoad,
   parkingSpacesRequired,
   eiaRequired,
+  estimateResidentialUnits,
+  fireTruckAccessSatisfied,
 } from './engine';
 
 describe('computeMaxFloorArea', () => {
@@ -147,5 +149,23 @@ describe('eiaRequired', () => {
     expect(eiaRequired(80, 1000)).toBe(true);
     expect(eiaRequired(10, 4000)).toBe(true);
     expect(eiaRequired(10, 1000)).toBe(false);
+  });
+});
+
+describe('estimateResidentialUnits', () => {
+  it('is the single shared formula both designs use - net-to-gross first, then divide by unit size', () => {
+    expect(estimateResidentialUnits(10000, 0.8, 65)).toBe(Math.floor((10000 * 0.8) / 65));
+    expect(estimateResidentialUnits(10000, 1.0, 65)).toBeGreaterThan(estimateResidentialUnits(10000, 0.8, 65));
+  });
+});
+
+describe('fireTruckAccessSatisfied', () => {
+  it('is trivially satisfied below high-rise/XL - ข้อ 3 only applies once that threshold is crossed', () => {
+    expect(fireTruckAccessSatisfied([2, 3, 2], false)).toBe(true);
+  });
+
+  it('requires EVERY edge to clear 6m once high-rise/XL, not just a setback somewhere', () => {
+    expect(fireTruckAccessSatisfied([6, 6, 6, 6], true)).toBe(true);
+    expect(fireTruckAccessSatisfied([6, 6, 3, 6], true)).toBe(false); // one edge under 6m breaks the loop
   });
 });

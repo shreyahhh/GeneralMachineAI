@@ -24,11 +24,17 @@ describe('evaluatePodiumTowerScenario (Design B - podium + tower)', () => {
     expect(r.totalHeightM).toBeLessThan(r.maxAllowedHeightM);
   });
 
-  it('produces a 5-item checklist where every item actually passes - the brief asks for "designs that fit"', () => {
-    expect(r.checklist).toHaveLength(5);
+  it('produces a 6-item checklist where every binding check actually passes - the brief asks for "designs that fit"', () => {
+    expect(r.checklist).toHaveLength(6);
     for (const item of r.checklist) {
-      expect(item.pass).toBe(true);
+      if (item.kind !== 'notice') expect(item.pass).toBe(true);
     }
+  });
+
+  it('fire-truck access (MR33 ข้อ 3) is explicitly checked at the podium perimeter', () => {
+    const fireLaneItem = r.checklist[3];
+    expect(fireLaneItem.label.toLowerCase()).toContain('fire');
+    expect(fireLaneItem.pass).toBe(true);
   });
 
   it('sizes the podium (not just the tower) to leave the required open space, same as Design A', () => {
