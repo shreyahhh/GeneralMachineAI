@@ -56,6 +56,29 @@ body,
   margin: 0 0 12px;
 }
 
+.design-toggle {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.design-toggle button {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.06);
+  color: #d0d5db;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 8px 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.design-toggle button.active {
+  background: #2b6cb0;
+  color: white;
+  border-color: #2b6cb0;
+}
+
 .stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
