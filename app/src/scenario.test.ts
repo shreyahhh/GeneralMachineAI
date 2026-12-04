@@ -42,11 +42,21 @@ describe('evaluateScenario (Krung Thon Buri Road sample plot)', () => {
     expect(r.openSpace.pass).toBe(true);
   });
 
-  it('produces a 5-item checklist with every item evaluated', () => {
+  it('produces a 5-item checklist where every item actually passes - the brief asks for "designs that fit"', () => {
     expect(r.checklist).toHaveLength(5);
     for (const item of r.checklist) {
-      expect(typeof item.pass).toBe('boolean');
+      expect(item.pass).toBe(true);
       expect(item.label.length).toBeGreaterThan(0);
     }
+  });
+
+  it('nets parking floor area out of the FAR budget by reserving lower floors, same as Design B', () => {
+    // Earlier draft marked Design A's parking checklist item "pass" unconditionally,
+    // without modeling where parking actually goes. Now it reserves the bottom N
+    // floors of the same slim footprint for parking and genuinely checks capacity.
+    expect(r.parkingFloors).toBeGreaterThan(0);
+    expect(r.upperFloorAreaSqm).toBeLessThan(r.totalFloorAreaSqm);
+    expect(r.parking.providedSpaces).toBeGreaterThanOrEqual(r.parking.requiredSpaces);
+    expect(r.parking.pass).toBe(true);
   });
 });

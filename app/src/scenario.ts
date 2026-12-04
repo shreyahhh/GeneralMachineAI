@@ -1,6 +1,6 @@
 import type { Feature, Polygon } from 'geojson';
 import { SAMPLE_PLOT, ROAD_FACING_EDGE_INDICES } from './data/samplePlot';
-import { SITE, FLOOR_TO_FLOOR_M } from './rules/constants';
+import { SITE, FLOOR_TO_FLOOR_M, PARKING } from './rules/constants';
 import {
   computeMaxFloorArea,
   computeZoningOsr,
@@ -29,6 +29,9 @@ const ASSUMED_UNIT_AREA_SQM = 65;
 // avoids a full footprint<->height fixed-point iteration for v1. Verified by
 // the scenario test asserting the resulting height does land above 15m.
 const ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M = 30;
+// Same bay (cited, ข้อ 86) + aisle-share (uncited assumption) breakdown used
+// in Design B - see docs/rules.json condo_and_parking.
+const PARKING_AREA_PER_SPACE_SQM = PARKING.bayAreaSqm + PARKING.assumedAisleShareSqm;
 
 export interface ChecklistItem {
   label: string;
@@ -45,6 +48,8 @@ export interface ScenarioResult {
   footprint: Feature<Polygon> | null;
   footprintAreaSqm: number;
   floors: number;
+  parkingFloors: number;
+  upperFloorAreaSqm: number;
   heightM: number;
   totalFloorAreaSqm: number;
   classification: ReturnType<typeof classifyBuilding>;
@@ -57,7 +62,7 @@ export interface ScenarioResult {
     providedSqm: number;
     pass: boolean;
   };
-  parking: { requiredSpaces: number; estimatedUnits: number | null };
+  parking: { requiredSpaces: number; providedSpaces: number; estimatedUnits: number | null; pass: boolean };
   eia: { required: boolean | null };
   checklist: ChecklistItem[];
 }
@@ -135,26 +140,53 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   const classification = classifyBuilding(heightM, totalFloorAreaSqm, footprintAreaSqm);
   const maxAllowedHeightM = allowedHeightByOppositeRoad(roadSetback + road.rowWidthM);
 
+  // Net parking out of the FAR budget by reserving the bottom N floors of this
+  // same slim footprint for parking, rather than leaving parking's location
+  // unmodeled (as an earlier draft did, marking the parking checklist item
+  // "pass" unconditionally). Same two-pass convergence as Design B's podium
+  // sizing: estimate upper-floor area assuming no parking floors yet, derive
+  // required spaces, convert to a parking-floor count, subtract from the
+  // fixed total floor budget, repeat once more.
+  let upperFloors = floors;
+  let parkingFloors = 0;
+  let requiredSpaces = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const upperFloorAreaAtPass = upperFloors * footprintAreaSqm;
+    requiredSpaces = isResidential
+      ? parkingSpacesRequired(
+          Array.from({ length: Math.floor(upperFloorAreaAtPass / ASSUMED_UNIT_AREA_SQM) }, () => ({
+            areaSqm: ASSUMED_UNIT_AREA_SQM,
+          }))
+        )
+      : officeParkingSpacesRequired(upperFloorAreaAtPass);
+    const neededParkingAreaSqm = requiredSpaces * PARKING_AREA_PER_SPACE_SQM;
+    parkingFloors = footprintAreaSqm > 0 ? Math.ceil(neededParkingAreaSqm / footprintAreaSqm) : 0;
+    upperFloors = Math.max(0, floors - parkingFloors);
+  }
+  const providedParkingSpaces = footprintAreaSqm > 0
+    ? Math.floor((parkingFloors * footprintAreaSqm) / PARKING_AREA_PER_SPACE_SQM)
+    : 0;
+  const parkingPass = providedParkingSpaces >= requiredSpaces;
+  const upperFloorAreaSqm = upperFloors * footprintAreaSqm;
+
   const zoningOsr = computeZoningOsr(totalFloorAreaSqm);
   const highRiseOsr = computeHighRiseOpenSpace(plotAreaSqm, isResidential, classification.isHighRiseOrXl);
   const worstOsr = worstCaseOpenSpace([zoningOsr, bylawOsr, highRiseOsr]);
   const providedOpenSpaceSqm = plotAreaSqm - footprintAreaSqm;
 
-  const estimatedUnits = isResidential ? Math.floor(totalFloorAreaSqm / ASSUMED_UNIT_AREA_SQM) : null;
-  const requiredSpaces = isResidential
-    ? parkingSpacesRequired(Array.from({ length: estimatedUnits! }, () => ({ areaSqm: ASSUMED_UNIT_AREA_SQM })))
-    : officeParkingSpacesRequired(totalFloorAreaSqm);
-  const eia = { required: isResidential ? eiaRequired(estimatedUnits!, totalFloorAreaSqm) : null };
+  const estimatedUnits = isResidential ? Math.floor(upperFloorAreaSqm / ASSUMED_UNIT_AREA_SQM) : null;
+  const eia = { required: isResidential ? eiaRequired(estimatedUnits!, upperFloorAreaSqm) : null };
 
   const openSpacePercent = isResidential
     ? 'residential: 30% of plot (ข้อ 52(1)/MR33 ข้อ 6(1))'
     : 'office/non-residential: 10% of plot (ข้อ 52(2)/MR33 ข้อ 6(2))';
 
+  const upperUseLabel = isResidential ? 'residential' : 'office';
   const checklist: ChecklistItem[] = [
     {
-      label: `FAR: ${totalFloorAreaSqm.toFixed(0)} / ${far.effectiveMaxFloorAreaSqm.toFixed(0)} sqm (${far.bindingConstraint})`,
+      label: `FAR: ${totalFloorAreaSqm.toFixed(0)} / ${far.effectiveMaxFloorAreaSqm.toFixed(0)} sqm (parking ${(parkingFloors * footprintAreaSqm).toFixed(0)} + ${upperUseLabel} ${upperFloorAreaSqm.toFixed(0)})`,
       pass: totalFloorAreaSqm <= far.effectiveMaxFloorAreaSqm,
-      detail: 'zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5',
+      detail: 'zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5 - parking floor area netted out of the budget here',
     },
     {
       label: `Open space: ${providedOpenSpaceSqm.toFixed(0)} / ${worstOsr.requiredOpenSpaceSqm.toFixed(0)} sqm required (worst of 3 checks, ${openSpacePercent})`,
@@ -168,14 +200,14 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
     },
     isResidential
       ? {
-          label: `Parking: ${requiredSpaces} spaces required for ~${estimatedUnits} estimated units`,
-          pass: true,
-          detail: 'bma_bylaw_2544 ข้อ 83(3), 84(3) - 1 space per unit (unit >=60 sqm)',
+          label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required for ~${estimatedUnits} estimated units`,
+          pass: parkingPass,
+          detail: 'bma_bylaw_2544 ข้อ 83(3), 84(3) - 1 space per unit (unit >=60 sqm); sizing assumes 12 sqm cited bay (ข้อ 86) + 18 sqm uncited aisle allowance per space',
         }
       : {
-          label: `Parking: ${requiredSpaces} spaces required (office, area-based)`,
-          pass: true,
-          detail: 'bma_bylaw_2544 ข้อ 83(6), 84(6) - 1 space per 60 sqm of office floor area',
+          label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required (office, area-based)`,
+          pass: parkingPass,
+          detail: 'bma_bylaw_2544 ข้อ 83(6), 84(6) - 1 space per 60 sqm of office floor area; sizing assumes 12 sqm cited bay (ข้อ 86) + 18 sqm uncited aisle allowance per space',
         },
     isResidential
       ? {
@@ -199,6 +231,8 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
     footprint,
     footprintAreaSqm,
     floors,
+    parkingFloors,
+    upperFloorAreaSqm,
     heightM,
     totalFloorAreaSqm,
     classification,
@@ -211,7 +245,7 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
       providedSqm: providedOpenSpaceSqm,
       pass: providedOpenSpaceSqm >= worstOsr.requiredOpenSpaceSqm,
     },
-    parking: { requiredSpaces, estimatedUnits },
+    parking: { requiredSpaces, providedSpaces: providedParkingSpaces, estimatedUnits, pass: parkingPass },
     eia,
     checklist,
   };

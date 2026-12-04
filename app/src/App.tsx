@@ -46,7 +46,7 @@ function statsFor(design: Design, a: ScenarioResult, b: PodiumTowerResult) {
   if (design === 'A') {
     return [
       { label: 'Footprint', value: `${a.footprintAreaSqm.toFixed(0)} sqm` },
-      { label: 'Floors', value: `${a.floors}` },
+      { label: 'Floors', value: `${a.floors} (${a.parkingFloors} parking)` },
       { label: 'Height', value: `${a.heightM.toFixed(1)} m` },
       { label: 'Total floor area', value: `${a.totalFloorAreaSqm.toFixed(0)} sqm` },
     ];
@@ -96,6 +96,16 @@ function App() {
   const [isDrawing, setIsDrawing] = useState(false);
 
   const edges = useMemo(() => plotEdges(plot), [plot]);
+  // Tracks the current plot's edge count so the Terra Draw 'change' handler
+  // (registered once at mount) can detect a topology change - e.g. the user
+  // dragging a midpoint to insert a new vertex, or deleting one - without a
+  // stale closure over `plot`. A topology change invalidates the existing
+  // road-facing edge selection (indices now mean different edges), so it's
+  // reset rather than silently left pointing at the wrong side of the plot.
+  const edgeCountRef = useRef(edges.length);
+  useEffect(() => {
+    edgeCountRef.current = edges.length;
+  }, [edges.length]);
 
   const scenarioInput = useMemo(
     () => ({ plot, roadFacingEdgeIndices, roadRowWidthM, buildingType }),
@@ -200,6 +210,14 @@ function App() {
         const snapshot = draw.getSnapshot();
         const feature = snapshot.find((f) => f.id === currentId);
         if (!feature || feature.geometry.type !== 'Polygon') return;
+        const newEdgeCount = feature.geometry.coordinates[0].length - 1;
+        if (newEdgeCount !== edgeCountRef.current) {
+          // A midpoint drag (insert) or coordinate delete changed which
+          // physical edge each index refers to - start the road-facing
+          // selection over rather than silently keep a now-wrong one.
+          edgeCountRef.current = newEdgeCount;
+          setRoadFacingEdgeIndices([0]);
+        }
         setPlot(feature as Feature<Polygon>);
       });
     });
