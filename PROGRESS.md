@@ -2,6 +2,11 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: soi-width verification guidance added; confirmed a user-reported control overlap was a stale cache, not a new bug
+
+- Rewrote the soi (secondary road) width placeholder note to give three concrete ways to verify the real width (site measurement, satellite building-line measurement - same method as the main road figure, or an official Bangkok district/planning record) instead of just saying "not yet verified." Text-only, 86 tests passing, 0 console errors.
+- Investigated a follow-up report of an unexplained bottom-right "i" button and control overlap; re-tested the live production URL with a cache-busting reload across 4 viewport sizes and both Map/Satellite modes and found neither issue present - matched a caching artifact also hit personally right after the previous deploy. No code change needed; user confirmed a hard refresh resolved it.
+
 ## Milestone: the real drag-and-drop bug (previous "verified" claim was wrong), control grouping, and plain-language checklist text
 
 Triggered by direct, correct pushback: "the drag and drop is still not there." The previous pass's verification only called Terra Draw's `updateFeatureGeometry()` API directly, never an actual mouse gesture - that was the real gap, and the earlier "verified definitively" claim should not have been made on that basis.
