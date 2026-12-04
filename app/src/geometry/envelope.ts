@@ -86,8 +86,9 @@ export function insetPolygonVariable(
 
   let result: Feature<Polygon> | null = halfPlanes[0] ?? null;
   for (let i = 1; i < halfPlanes.length && result; i++) {
-    const intersection = turf.intersect(turf.featureCollection([result, halfPlanes[i]]));
-    result = (intersection as Feature<Polygon> | null) ?? null;
+    const fc = turf.featureCollection([result, halfPlanes[i]]);
+    const intersection: Feature<Polygon> | null = turf.intersect(fc) as Feature<Polygon> | null;
+    result = intersection ?? null;
   }
 
   if (!result) return null;

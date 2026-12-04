@@ -28,14 +28,23 @@ export const MR33 = {
   },
 } as const;
 
-export const BYLAW_ROAD_SETBACK_TIERS = [
+export type RoadSetbackTier =
+  | { maxRoadWidthM: number; setbackM: number; referenceLine: 'centerline' | 'boundary' }
+  | { maxRoadWidthM: number; setbackFraction: number; referenceLine: 'centerline' | 'boundary' };
+
+export const BYLAW_ROAD_SETBACK_TIERS: RoadSetbackTier[] = [
   // ข้อ 50 - ordinary (non-high-rise-specific) setback from road
-  { maxRoadWidthM: 10, setbackM: 6, referenceLine: 'centerline' as const },
-  { maxRoadWidthM: 20, setbackFraction: 0.1, referenceLine: 'boundary' as const }, // 1/10 of road width
-  { maxRoadWidthM: Infinity, setbackM: 2, referenceLine: 'boundary' as const },
+  { maxRoadWidthM: 10, setbackM: 6, referenceLine: 'centerline' },
+  { maxRoadWidthM: 20, setbackFraction: 0.1, referenceLine: 'boundary' }, // 1/10 of road width
+  { maxRoadWidthM: Infinity, setbackM: 2, referenceLine: 'boundary' },
 ];
 
-export const BYLAW_OPENING_SETBACK = [
+export interface OpeningSetbackTier {
+  maxHeightM: number;
+  minDistanceM: number;
+}
+
+export const BYLAW_OPENING_SETBACK: OpeningSetbackTier[] = [
   // ข้อ 54 - openings (windows/doors/vents) facing a private boundary.
   // Clause states "floor <=2 OR height <=9m" / "floor >=3 OR height >9m" - floor and
   // height describe the same physical point, so height is used as the sole authoritative
@@ -44,7 +53,13 @@ export const BYLAW_OPENING_SETBACK = [
   { maxHeightM: Infinity, minDistanceM: 3 },
 ];
 
-export const BYLAW_PERIMETER_SETBACK = [
+export interface PerimeterSetbackTier {
+  maxHeightM: number;
+  minDistanceM: number;
+  smallHouseExemptSqm?: number;
+}
+
+export const BYLAW_PERIMETER_SETBACK: [PerimeterSetbackTier, PerimeterSetbackTier] = [
   // ข้อ 55 - flat open space around the whole building
   { maxHeightM: 15, minDistanceM: 1, smallHouseExemptSqm: 300 },
   { maxHeightM: Infinity, minDistanceM: 2 },
