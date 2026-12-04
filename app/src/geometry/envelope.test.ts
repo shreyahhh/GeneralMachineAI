@@ -6,6 +6,7 @@ import {
   insetPolygonVariable,
   maxFloorsForHeight,
   floorsFromFloorArea,
+  setEdgeLengthM,
 } from './envelope';
 
 const SITE_LON = 100.5106;
@@ -74,6 +75,40 @@ describe('insetPolygonVariable', () => {
     const sq = squareMeters(20);
     const inset = insetPolygonVariable(sq, [15, 15, 15, 15]);
     expect(inset === null || polygonAreaSqm(inset) < 1).toBe(true);
+  });
+});
+
+describe('setEdgeLengthM', () => {
+  it('stretches the chosen edge to exactly the requested length, keeping its bearing', () => {
+    const sq = squareMeters(100);
+    const ring = sq.geometry.coordinates[0];
+    const originalBearing = turf.bearing(turf.point(ring[0]), turf.point(ring[1]));
+    const stretched = setEdgeLengthM(sq, 0, 150);
+    const newRing = stretched.geometry.coordinates[0];
+    const newLength = turf.distance(turf.point(newRing[0]), turf.point(newRing[1]), { units: 'meters' });
+    const newBearing = turf.bearing(turf.point(newRing[0]), turf.point(newRing[1]));
+    expect(newLength).toBeCloseTo(150, 0);
+    expect(newBearing).toBeCloseTo(originalBearing, 6);
+    // the edge's START vertex (shared with the previous edge) must not move
+    expect(newRing[0]).toEqual(ring[0]);
+  });
+
+  it('keeps the ring closed when the stretched vertex wraps back to the first point', () => {
+    const sq = squareMeters(100);
+    const ring = sq.geometry.coordinates[0];
+    const edgeCount = ring.length - 1;
+    const lastEdgeIndex = edgeCount - 1; // its "next" vertex is the ring's closing point
+    const stretched = setEdgeLengthM(sq, lastEdgeIndex, 120);
+    const newRing = stretched.geometry.coordinates[0];
+    expect(newRing[0]).toEqual(newRing[newRing.length - 1]); // ring still closed
+  });
+
+  it('leaves the polygon unchanged for an out-of-range edge index or a non-positive length', () => {
+    const sq = squareMeters(100);
+    expect(setEdgeLengthM(sq, 99, 50)).toBe(sq);
+    expect(setEdgeLengthM(sq, 0, 0)).toBe(sq);
+    expect(setEdgeLengthM(sq, 0, -5)).toBe(sq);
+    expect(setEdgeLengthM(sq, 0, NaN)).toBe(sq);
   });
 });
 

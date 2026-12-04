@@ -20,9 +20,17 @@ import {
   type ScenarioAssumptions,
 } from './scenario';
 import { evaluatePodiumTowerScenario, type PodiumTowerResult } from './scenarioB';
+import { setEdgeLengthM } from './geometry/envelope';
 import './App.css';
 
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+
+// The angled 3D view looks good for reviewing a massing, but at this pitch
+// the extrusion can fully hide a road edge directly behind it from the
+// camera - confirmed live ("unable to see the red lines"). Top view flattens
+// the camera so every edge is visible at once, for picking/checking roads.
+const CAMERA_3D = { pitch: 55, bearing: -20 };
+const CAMERA_TOP = { pitch: 0, bearing: 0 };
 
 // Vite bundles maplibre-gl's worker module inline by default, which breaks the
 // `new Worker(...)` construction at runtime in production builds. Serving the
@@ -146,6 +154,24 @@ function roadEdgeFeatures(plot: Feature<Polygon>, mainIndices: number[], seconda
   return [...main, ...secondary];
 }
 
+/**
+ * A numbered label point at each edge's midpoint, color-coded the same as
+ * roadEdgeFeatures (red=main, orange=secondary, white=unassigned/neighbor) -
+ * drawn directly on the map so "Edge 3" in the side list can be matched to
+ * the physical edge on screen without guessing, which the side list alone
+ * can't do (confirmed hard to tell live: "not clear which road is which edge").
+ */
+function edgeLabelFeatures(plot: Feature<Polygon>, mainIndices: number[], secondaryIndices: number[]) {
+  const ring = plot.geometry.coordinates[0];
+  const edgeCount = ring.length - 1;
+  return Array.from({ length: edgeCount }, (_, i) => {
+    const group = mainIndices.includes(i) ? 'main' : secondaryIndices.includes(i) ? 'secondary' : 'neighbor';
+    const mid = turf.midpoint(turf.point(ring[i]), turf.point(ring[i + 1]));
+    mid.properties = { label: String(i + 1), group };
+    return mid;
+  });
+}
+
 function App() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -164,6 +190,11 @@ function App() {
   const [secondaryRoadRowWidthM, setSecondaryRoadRowWidthM] = useState<number>(SITE.soiRowWidthM);
   const [buildingType, setBuildingType] = useState<BuildingType>('residential');
   const [isDrawing, setIsDrawing] = useState(false);
+  // The default angled 3D view looks good but can completely hide a road
+  // edge behind the extruded massing (confirmed live: "unable to see the red
+  // lines"). Top view flattens the camera so every edge is visible at once
+  // for picking/checking roads; switching back restores the normal 3D angle.
+  const [isTopView, setIsTopView] = useState(false);
   const [assumptions, setAssumptions] = useState<ScenarioAssumptions>(DEFAULT_ASSUMPTIONS);
 
   const updateAssumption = <K extends keyof ScenarioAssumptions>(key: K, rawValue: string) => {
@@ -232,8 +263,8 @@ function App() {
       style: OPENFREEMAP_STYLE,
       center: [SITE.lon, SITE.lat],
       zoom: 17,
-      pitch: 55,
-      bearing: -20,
+      pitch: CAMERA_3D.pitch,
+      bearing: CAMERA_3D.bearing,
     });
     mapRef.current = map;
 
@@ -291,6 +322,48 @@ function App() {
           'fill-extrusion-height': ['get', 'topM'],
           'fill-extrusion-base': ['get', 'baseM'],
           'fill-extrusion-opacity': 0.85,
+        },
+      });
+
+      // Numbered edge labels, colored to match road-edges-line, so "Edge 3" in
+      // the side panel can be matched to the actual edge on screen. Added
+      // last so it's a symbol layer rendered above the extrusion - MapLibre
+      // draws symbols without depth-testing against fill-extrusion geometry,
+      // so (unlike the ground-level road-edges-line underneath a tall
+      // massing) these stay visible from the angled 3D view too, not just top view.
+      map.addSource('edge-labels', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'edge-labels-circle',
+        type: 'circle',
+        source: 'edge-labels',
+        paint: {
+          'circle-radius': 9,
+          'circle-color': [
+            'match',
+            ['get', 'group'],
+            'main',
+            '#ff4d4d',
+            'secondary',
+            '#f6ad55',
+            '#2d3748',
+          ],
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+      map.addLayer({
+        id: 'edge-labels-text',
+        type: 'symbol',
+        source: 'edge-labels',
+        layout: {
+          'text-field': ['get', 'label'],
+          'text-size': 12,
+          'text-font': ['Noto Sans Bold'],
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: {
+          'text-color': '#ffffff',
         },
       });
 
@@ -376,6 +449,14 @@ function App() {
         });
       }
 
+      const edgeLabelSource = map.getSource('edge-labels') as maplibregl.GeoJSONSource | undefined;
+      if (edgeLabelSource) {
+        edgeLabelSource.setData({
+          type: 'FeatureCollection',
+          features: edgeLabelFeatures(plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices) as any,
+        });
+      }
+
       const footprintOutlineSource = map.getSource('footprint-outline') as maplibregl.GeoJSONSource | undefined;
       if (footprintOutlineSource) {
         const groundFootprint = groundFootprintFor(design, scenarioA, scenarioB);
@@ -448,6 +529,41 @@ function App() {
     setRoadFacingEdgeIndices((prev) => prev.filter((i) => i !== index));
   };
 
+  const toggleTopView = () => {
+    const map = mapRef.current;
+    const next = !isTopView;
+    setIsTopView(next);
+    const cam = next ? CAMERA_TOP : CAMERA_3D;
+    map?.easeTo({ pitch: cam.pitch, bearing: cam.bearing, duration: 500 });
+  };
+
+  // Lets a user type an exact edge length instead of only dragging a corner
+  // on a small map - confirmed live this was the actual gap behind "the
+  // overall plot selection process" feeling imprecise/unclear. Works on
+  // either the default site or a hand-drawn plot: updates the plot state
+  // (which every downstream calc and the map already react to), and also
+  // pushes the new geometry into Terra Draw's own store when a drawn feature
+  // is currently selected there, so a later drag starts from the right shape
+  // instead of silently reverting to the pre-edit one.
+  const setEdgeLengthMeters = (index: number, newLengthM: number) => {
+    if (!Number.isFinite(newLengthM) || newLengthM < 1) return;
+    const updated = setEdgeLengthM(plot, index, newLengthM);
+    setPlot(updated);
+    setIsUserPlot(true);
+    const draw = drawRef.current;
+    const currentId = drawnFeatureIdRef.current;
+    if (draw && currentId !== null) {
+      try {
+        draw.updateFeatureGeometry(currentId, updated.geometry);
+      } catch {
+        // The drawn feature may not exist yet (editing the untouched default
+        // site before any draw/select has happened) - the plot/footprint map
+        // sources above already reflect the new shape regardless, so this is
+        // safe to ignore rather than surface as an error.
+      }
+    }
+  };
+
   const stats = statsFor(design, scenarioA, scenarioB);
   const checklist = checklistFor(design, scenarioA, scenarioB);
   const plotAreaSqm = design === 'A' ? scenarioA.plotAreaSqm : scenarioB.plotAreaSqm;
@@ -456,6 +572,9 @@ function App() {
   return (
     <div className="app-root">
       <div ref={mapContainerRef} className="map-container" />
+      <button className="top-view-toggle" onClick={toggleTopView}>
+        {isTopView ? '3D view' : 'Top view (see all edges)'}
+      </button>
       <div className="panel">
         <div className="panel-header">
           <h1>Krung Thon Buri Road</h1>
@@ -492,34 +611,55 @@ function App() {
         <section className="section">
           <h2>Roads</h2>
           <p className="note" style={{ marginTop: 0 }}>
-            Mark which edges face a road - Main (red) or Soi (orange). Each road gets its own setback and
-            height limit.
+            Mark which edges face a road - Main (red) or Soi (orange). The numbered badge matches the dot
+            on the map for that edge - use "Top view" above if an edge is hidden behind the building.
           </p>
           <ul className="edge-list">
-            {edges.map((e) => (
-              <li key={e.index}>
-                <label className="edge-option">
+            {edges.map((e) => {
+              const group = roadFacingEdgeIndices.includes(e.index)
+                ? 'main'
+                : secondaryRoadFacingEdgeIndices.includes(e.index)
+                  ? 'secondary'
+                  : 'neighbor';
+              return (
+                <li key={e.index}>
+                  <span className={`edge-badge edge-badge-${group}`}>{e.index + 1}</span>
+                  <label className="edge-option">
+                    <input
+                      type="checkbox"
+                      checked={roadFacingEdgeIndices.includes(e.index)}
+                      onChange={() => toggleMainRoadEdge(e.index)}
+                    />
+                    Main
+                  </label>
+                  <label className="edge-option">
+                    <input
+                      type="checkbox"
+                      checked={secondaryRoadFacingEdgeIndices.includes(e.index)}
+                      onChange={() => toggleSecondaryRoadEdge(e.index)}
+                    />
+                    Soi
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={roadFacingEdgeIndices.includes(e.index)}
-                    onChange={() => toggleMainRoadEdge(e.index)}
+                    key={`${e.index}-${e.lengthM.toFixed(1)}`}
+                    className="edge-length-input"
+                    type="number"
+                    min={1}
+                    step={0.1}
+                    defaultValue={e.lengthM.toFixed(1)}
+                    onBlur={(ev) => setEdgeLengthMeters(e.index, Number(ev.target.value))}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur();
+                    }}
                   />
-                  Main
-                </label>
-                <label className="edge-option">
-                  <input
-                    type="checkbox"
-                    checked={secondaryRoadFacingEdgeIndices.includes(e.index)}
-                    onChange={() => toggleSecondaryRoadEdge(e.index)}
-                  />
-                  Soi
-                </label>
-                <span className="edge-label">
-                  Edge {e.index + 1} · {e.lengthM.toFixed(1)} m
-                </span>
-              </li>
-            ))}
+                  <span className="edge-unit">m</span>
+                </li>
+              );
+            })}
           </ul>
+          <p className="note" style={{ marginTop: 4 }}>
+            Edit a length and press Enter (or click away) to reshape that edge exactly.
+          </p>
 
           <div className="subsection-divider" />
 
@@ -692,7 +832,7 @@ function App() {
 
         <p className="note panel-footer">
           {isUserPlot
-            ? 'Custom plot you drew - every figure above is recomputed live from its real shape.'
+            ? 'Custom/edited plot - every figure above is recomputed live from its real shape.'
             : 'Default site positioned from a satellite screenshot, not a surveyed parcel - draw your own above to replace it.'}
         </p>
       </div>

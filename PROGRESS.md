@@ -2,6 +2,17 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: plot-selection UX pass - road edges now visible and identifiable, exact edge-length editing added, 86 tests passing
+
+Triggered by: "are the main roads being detected automatically?... unable to see the red lines... not clear which road is which edge... add some kind of feature where user can adjust the edge in metres."
+
+- **Confirmed**: roads are never auto-detected - the checkboxes are the only way to mark them, by design (no road-network lookup in scope for v1). Now stated plainly in the panel.
+- **Fixed a real visibility bug**: at the default 3D camera angle, the tall massing can fully hide a road edge directly behind it (genuine 3D occlusion, reproduced live). Added a one-click "Top view" toggle that flattens the camera so every edge is visible at once for picking roads, then switches back to the normal 3D angle.
+- **Fixed a real clarity bug**: nothing on the map tied "Edge 3" in the side list to the actual physical edge. Added numbered, color-coded labels directly on the map at each edge's midpoint (matching badges now sit next to each edge in the side panel too) - these stay visible even in the normal 3D view, not just top view.
+- **New feature**: exact numeric edge-length editing. Each edge's length is now an editable field (commits on blur/Enter) instead of read-only text - stretches that edge to precisely the typed length by moving its far vertex, same effect as a perfectly precise drag. Works on the default site or a hand-drawn plot; marks the plot "custom/edited" and keeps Terra Draw's own copy in sync so a later drag starts from the edited shape.
+- Verified live: stretching the default site's north edge 40m→60m correctly grew the plot (2280→2850 sqm), recalculated the adjacent shared-vertex edge, and the whole pipeline recomputed with 0 console errors; reset cleanly reverted.
+- 86 tests passing (3 new).
+
 ## Milestone: visual redesign + a real "building type not synced" bug fixed, 83 tests passing
 
 Triggered by direct follow-up feedback: "building type and design are still not properly synced" and "the overall look and feel... is still the same... Krung Thon Buri Road — Y.8 feasibility - this is not even readable properly."

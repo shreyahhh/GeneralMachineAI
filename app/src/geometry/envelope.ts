@@ -147,6 +147,52 @@ export function shrinkToArea(
   return best;
 }
 
+/**
+ * Moves the vertex at the far end of edge `edgeIndex` (from vertex i to i+1)
+ * so that edge becomes exactly `newLengthM` long, keeping its bearing from
+ * vertex i unchanged - lets a user type an exact length for one side of a
+ * plot instead of only being able to drag it imprecisely on a small map.
+ * This reshapes the polygon the same way dragging that corner would (the
+ * NEXT edge's length/bearing changes too, since it shares the moved vertex) -
+ * expected behavior for adjusting one corner of an irregular plot, not a bug.
+ *
+ * Returns the original polygon unchanged if edgeIndex is out of range or the
+ * requested length isn't a sane positive number.
+ */
+export function setEdgeLengthM(
+  plot: Feature<Polygon>,
+  edgeIndex: number,
+  newLengthM: number
+): Feature<Polygon> {
+  const ring = plot.geometry.coordinates[0];
+  const edgeCount = ring.length - 1;
+  if (edgeIndex < 0 || edgeIndex >= edgeCount) return plot;
+  if (!Number.isFinite(newLengthM) || newLengthM <= 0) return plot;
+
+  const a = ring[edgeIndex];
+  const b = ring[edgeIndex + 1];
+  const bearing = turf.bearing(turf.point(a), turf.point(b));
+  const movedVertex = turf.transformTranslate(turf.point(a), newLengthM, bearing, {
+    units: 'meters',
+  }).geometry.coordinates;
+
+  // The vertex being moved is at array index edgeIndex+1 - unless that wraps
+  // past the last unique vertex back to the first one, in which case the
+  // ring's closing duplicate (the final array entry) must move too, or the
+  // ring would no longer close.
+  const movedVertexIndex = (edgeIndex + 1) % edgeCount;
+  const newRing = ring.map((pt, i) => {
+    if (i === movedVertexIndex) return movedVertex;
+    if (movedVertexIndex === 0 && i === edgeCount) return movedVertex;
+    return pt;
+  });
+
+  return {
+    ...plot,
+    geometry: { ...plot.geometry, coordinates: [newRing] },
+  };
+}
+
 export function maxFloorsForHeight(allowedHeightM: number, floorToFloorM = 3.2): number {
   return Math.max(0, Math.floor(allowedHeightM / floorToFloorM));
 }
