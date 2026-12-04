@@ -60,10 +60,27 @@ export interface ScenarioResult {
   checklist: ChecklistItem[];
 }
 
-export function evaluateScenario(): ScenarioResult {
-  const plot = SAMPLE_PLOT;
+export interface ScenarioInput {
+  plot: Feature<Polygon>;
+  roadFacingEdgeIndices: number[];
+  roadRowWidthM: number;
+}
+
+export const DEFAULT_SCENARIO_INPUT: ScenarioInput = {
+  plot: SAMPLE_PLOT,
+  roadFacingEdgeIndices: ROAD_FACING_EDGE_INDICES,
+  roadRowWidthM: SITE.roadRowWidthM,
+};
+
+/**
+ * Parameterized so a future plot-drawing UI can pass in a user-drawn polygon
+ * and edge selection instead of the hardcoded sample - everything below this
+ * point is already generic per-edge geometry, not specific to one plot shape.
+ */
+export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT): ScenarioResult {
+  const { plot, roadFacingEdgeIndices, roadRowWidthM } = input;
   const plotAreaSqm = polygonAreaSqm(plot);
-  const road = { rowWidthM: SITE.roadRowWidthM };
+  const road = { rowWidthM: roadRowWidthM };
 
   const far = computeMaxFloorArea(plotAreaSqm, road);
   // XL status is decidable from floor area alone, before height is known -
@@ -78,7 +95,7 @@ export function evaluateScenario(): ScenarioResult {
     openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
   );
   const setbacksByEdge = Array.from({ length: edgeCount }, (_, i) =>
-    ROAD_FACING_EDGE_INDICES.includes(i) ? roadSetback : neighborSetback
+    roadFacingEdgeIndices.includes(i) ? roadSetback : neighborSetback
   );
 
   let footprint = insetPolygonVariable(plot, setbacksByEdge);

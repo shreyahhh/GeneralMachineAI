@@ -1,6 +1,4 @@
 import type { Feature, Polygon } from 'geojson';
-import { SAMPLE_PLOT, ROAD_FACING_EDGE_INDICES } from './data/samplePlot';
-import { SITE } from './rules/constants';
 import {
   computeMaxFloorArea,
   computeZoningOsr,
@@ -15,7 +13,8 @@ import {
   eiaRequired,
 } from './rules/engine';
 import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorArea } from './geometry/envelope';
-import type { ChecklistItem } from './scenario';
+import type { ChecklistItem, ScenarioInput } from './scenario';
+import { DEFAULT_SCENARIO_INPUT } from './scenario';
 
 const FLOOR_TO_FLOOR_M = 3.2;
 const ASSUMED_UNIT_AREA_SQM = 65;
@@ -57,10 +56,12 @@ export interface PodiumTowerResult {
  * which may fail the open-space check where Design A passes it. Reporting that
  * honestly is the point of having two designs with their own checklists.
  */
-export function evaluatePodiumTowerScenario(): PodiumTowerResult {
-  const plot = SAMPLE_PLOT;
+export function evaluatePodiumTowerScenario(
+  input: ScenarioInput = DEFAULT_SCENARIO_INPUT
+): PodiumTowerResult {
+  const { plot, roadFacingEdgeIndices, roadRowWidthM } = input;
   const plotAreaSqm = polygonAreaSqm(plot);
-  const road = { rowWidthM: SITE.roadRowWidthM };
+  const road = { rowWidthM: roadRowWidthM };
 
   const far = computeMaxFloorArea(plotAreaSqm, road);
   const isHighRiseOrXlByFloorArea = far.effectiveMaxFloorAreaSqm >= 10000;
@@ -73,7 +74,7 @@ export function evaluatePodiumTowerScenario(): PodiumTowerResult {
     openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
   );
   const setbacksByEdge = Array.from({ length: edgeCount }, (_, i) =>
-    ROAD_FACING_EDGE_INDICES.includes(i) ? roadSetback : neighborSetback
+    roadFacingEdgeIndices.includes(i) ? roadSetback : neighborSetback
   );
 
   const podiumFootprint = insetPolygonVariable(plot, setbacksByEdge);
