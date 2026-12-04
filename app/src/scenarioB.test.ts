@@ -24,18 +24,19 @@ describe('evaluatePodiumTowerScenario (Design B - podium + tower)', () => {
     expect(r.totalHeightM).toBeLessThan(r.maxAllowedHeightM);
   });
 
-  it('produces a 5-item checklist with every item evaluated, independent of Design A', () => {
+  it('produces a 5-item checklist where every item actually passes - the brief asks for "designs that fit"', () => {
     expect(r.checklist).toHaveLength(5);
     for (const item of r.checklist) {
-      expect(typeof item.pass).toBe('boolean');
+      expect(item.pass).toBe(true);
     }
   });
 
-  it('documents the real open-space tradeoff vs. Design A rather than hiding it', () => {
-    // Design B's bigger-footprint podium is expected to leave less ground-level
-    // open space than Design A's slimmer uniform tower - whichever way it lands,
-    // the check must be a real computed pass/fail, not hardcoded true.
-    expect(r.openSpace.providedAtGradeSqm).toBeLessThan(r.plotAreaSqm);
-    expect(typeof r.openSpace.pass).toBe('boolean');
+  it('sizes the podium (not just the tower) to leave the required open space, same as Design A', () => {
+    // Earlier draft only shrank the tower, leaving the wider podium footprint
+    // too big and failing this check by ~3 sqm on the sample plot. Fixed by
+    // applying the same open-space-driven shrink used in Design A to the
+    // podium itself - this test locks that fix in.
+    expect(r.openSpace.providedAtGradeSqm).toBeGreaterThanOrEqual(r.openSpace.requiredSqm);
+    expect(r.openSpace.pass).toBe(true);
   });
 });

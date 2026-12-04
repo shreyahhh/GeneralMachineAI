@@ -77,21 +77,34 @@ export function evaluatePodiumTowerScenario(
     roadFacingEdgeIndices.includes(i) ? roadSetback : neighborSetback
   );
 
-  const podiumFootprint = insetPolygonVariable(plot, setbacksByEdge);
-  const podiumFootprintAreaSqm = podiumFootprint ? polygonAreaSqm(podiumFootprint) : 0;
+  let podiumFootprint = insetPolygonVariable(plot, setbacksByEdge);
+  let podiumFootprintAreaSqm = podiumFootprint ? polygonAreaSqm(podiumFootprint) : 0;
 
-  const towerFootprint = podiumFootprint
-    ? shrinkToArea(podiumFootprint, podiumFootprintAreaSqm * TOWER_TO_PODIUM_FOOTPRINT_RATIO)
-    : null;
-  const towerFootprintAreaSqm = towerFootprint ? polygonAreaSqm(towerFootprint) : 0;
-
+  // Same open-space-driven sizing as Design A (scenario.ts): the open space
+  // required here is independent of footprint size (driven by the fixed FAR
+  // target and plot area), so the podium - not just the tower - has to leave
+  // room for it. A podium sized purely for setback compliance can still be
+  // too big to leave the required ground-level open space; the brief asks
+  // for designs "that fit", so both designs are sized to actually pass this,
+  // not just to look bigger for parking at the cost of a checklist failure.
   const bylawOsr = computeBylawOpenSpace(plotAreaSqm, true);
   const requiredOpenSpaceSqm = worstCaseOpenSpace([
     computeZoningOsr(far.effectiveMaxFloorAreaSqm),
     bylawOsr,
     computeHighRiseOpenSpace(plotAreaSqm, true, true),
   ]).requiredOpenSpaceSqm;
+
+  const targetPodiumFootprintAreaSqm = Math.max(0, plotAreaSqm - requiredOpenSpaceSqm) * 0.98;
+  if (podiumFootprint && podiumFootprintAreaSqm > targetPodiumFootprintAreaSqm) {
+    podiumFootprint = shrinkToArea(podiumFootprint, targetPodiumFootprintAreaSqm);
+    podiumFootprintAreaSqm = podiumFootprint ? polygonAreaSqm(podiumFootprint) : 0;
+  }
   const providedOpenSpaceAtGradeSqm = plotAreaSqm - podiumFootprintAreaSqm;
+
+  const towerFootprint = podiumFootprint
+    ? shrinkToArea(podiumFootprint, podiumFootprintAreaSqm * TOWER_TO_PODIUM_FOOTPRINT_RATIO)
+    : null;
+  const towerFootprintAreaSqm = towerFootprint ? polygonAreaSqm(towerFootprint) : 0;
 
   // two-pass netting: size the podium for parking, net that out of the FAR
   // budget, then re-check whether the resulting (smaller) unit count still
