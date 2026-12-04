@@ -177,6 +177,7 @@ function App() {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const drawRef = useRef<TerraDraw | null>(null);
   const drawnFeatureIdRef = useRef<string | number | null>(null);
+  const baseStyleLayerIdsRef = useRef<string[]>([]);
 
   const [design, setDesign] = useState<Design>('A');
   const [plot, setPlot] = useState<Feature<Polygon>>(THROUGH_LOT_PLOT);
@@ -195,6 +196,7 @@ function App() {
   // lines"). Top view flattens the camera so every edge is visible at once
   // for picking/checking roads; switching back restores the normal 3D angle.
   const [isTopView, setIsTopView] = useState(false);
+  const [basemap, setBasemap] = useState<'map' | 'satellite'>('map');
   const [assumptions, setAssumptions] = useState<ScenarioAssumptions>(DEFAULT_ASSUMPTIONS);
 
   const updateAssumption = <K extends keyof ScenarioAssumptions>(key: K, rawValue: string) => {
@@ -268,9 +270,32 @@ function App() {
     });
     mapRef.current = map;
 
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+    // Bottom-right, matching Google Maps' own zoom control placement.
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 
     map.on('load', () => {
+      // Captured before anything else is added, so this is exactly the
+      // vector basemap's own layers (roads, buildings, labels, water, land
+      // use...) - toggling these off and the satellite layer on swaps the
+      // basemap without the destructive map.setStyle() reload that would
+      // otherwise wipe every custom source/layer added below and force
+      // re-adding all of them from scratch.
+      baseStyleLayerIdsRef.current = map.getStyle().layers.map((l) => l.id);
+
+      // A free (no API key), Google-Maps-style "Satellite" basemap option -
+      // inserted at the very bottom of the stack, below the vector basemap,
+      // so it's invisible until that basemap's own layers are hidden.
+      map.addSource('satellite', {
+        type: 'raster',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        tileSize: 256,
+        attribution: 'Esri, Maxar, Earthstar Geographics',
+      });
+      map.addLayer(
+        { id: 'satellite-layer', type: 'raster', source: 'satellite', layout: { visibility: 'none' } },
+        baseStyleLayerIdsRef.current[0]
+      );
+
       map.addSource('plot', { type: 'geojson', data: THROUGH_LOT_PLOT });
       map.addLayer({
         id: 'plot-outline',
@@ -367,7 +392,21 @@ function App() {
         },
       });
 
-      const adapter = new TerraDrawMapLibreGLAdapter({ map, coordinatePrecision: 9 });
+      const adapter = new TerraDrawMapLibreGLAdapter({
+        map,
+        coordinatePrecision: 9,
+        // Without this, Terra Draw appends its own polygon/vertex rendering
+        // layers AFTER every layer added above - including road-edges-line -
+        // so once a plot becomes an active drawn feature, Terra Draw's own
+        // styling renders on top and visually hides the Main/Soi color
+        // coding (confirmed live: "the default one has the colored outline
+        // but not when I redraw" - the default plot is never a Terra Draw
+        // feature, so nothing covers it; a drawn one always is). This option
+        // inserts Terra Draw's layers BELOW road-edges-line instead, so the
+        // color coding (and everything added after it: footprint outline,
+        // envelope, edge labels) stays on top regardless of draw state.
+        renderBelowLayerId: 'road-edges-line',
+      });
       const draw = new TerraDraw({
         adapter,
         modes: [
@@ -432,6 +471,28 @@ function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Swaps the basemap by toggling layer visibility rather than map.setStyle()
+  // - setStyle reloads the whole style and would silently drop every custom
+  // source/layer added in the mount effect above (plot, road edges, envelope,
+  // edge labels), requiring them all to be re-added from scratch.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      const showSatellite = basemap === 'satellite';
+      if (map.getLayer('satellite-layer')) {
+        map.setLayoutProperty('satellite-layer', 'visibility', showSatellite ? 'visible' : 'none');
+      }
+      for (const id of baseStyleLayerIdsRef.current) {
+        if (map.getLayer(id)) {
+          map.setLayoutProperty(id, 'visibility', showSatellite ? 'none' : 'visible');
+        }
+      }
+    };
+    if (map.isStyleLoaded()) apply();
+    else map.once('load', apply);
+  }, [basemap]);
 
   // Keep the plot source + envelope + road-edge highlight in sync with state.
   useEffect(() => {
@@ -572,6 +633,16 @@ function App() {
   return (
     <div className="app-root">
       <div ref={mapContainerRef} className="map-container" />
+
+      <div className="maptype-switcher" role="group" aria-label="Map type">
+        <button className={basemap === 'map' ? 'active' : ''} onClick={() => setBasemap('map')}>
+          Map
+        </button>
+        <button className={basemap === 'satellite' ? 'active' : ''} onClick={() => setBasemap('satellite')}>
+          Satellite
+        </button>
+      </div>
+
       <button className="top-view-toggle" onClick={toggleTopView}>
         {isTopView ? '3D view' : 'Top view (see all edges)'}
       </button>

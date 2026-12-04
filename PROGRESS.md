@@ -2,7 +2,14 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
-## Milestone: plot-selection UX pass - road edges now visible and identifiable, exact edge-length editing added, 86 tests passing
+## Milestone: Google-Maps-style controls, a free satellite layer, and the real "roads lose color on redraw" bug fixed
+
+Triggered by: "try to have a UI similar to that of Google Maps... different layers of the satellite view... when i redraw a plot, the roads on the map are not marked properly with the color."
+
+- **Fixed the redraw color bug** - root-caused by reading Terra Draw's adapter source: it adds its own polygon-outline rendering layer to the map AFTER every custom layer this app had already added, so once a plot becomes an active drawn feature (anything other than the untouched default), Terra Draw's own outline rendered on top of and hid the red/orange Main/Soi coloring. Confirmed directly by querying the live map's layer stack (not inferred). Fixed with `renderBelowLayerId: 'road-edges-line'`, a config option the adapter provides for exactly this; re-verified the fixed layer order on the live map.
+- **Added a free satellite imagery layer** (Esri World Imagery, no API key) as a toggle against the existing vector map - implemented via show/hide layer visibility rather than a full style reload, so none of this app's own overlays (plot, roads, 3D massing, edge labels) need to be re-added when switching.
+- **Google-Maps-style controls**: zoom moved to bottom-right (Google's spot), a white "Map / Satellite" pill switcher added bottom-left in Google's own visual style (including their actual brand blue for the active state), "Top view" restyled to match. The side panel's own dark design from the prior pass was left as is - this was a targeted match for the map controls specifically, not a full theme change.
+- Verified live: satellite shows real Bangkok imagery with every overlay correctly on top, toggle works both directions, 86 tests passing (untouched - no calculation logic changed), 0 console errors.
 
 Triggered by: "are the main roads being detected automatically?... unable to see the red lines... not clear which road is which edge... add some kind of feature where user can adjust the edge in metres."
 
