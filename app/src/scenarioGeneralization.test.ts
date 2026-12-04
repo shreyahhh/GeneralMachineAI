@@ -18,6 +18,7 @@ describe('pipeline generalizes to a different plot shape and road width', () => 
     plot: SAMPLE_PLOT_CORNER,
     roadFacingEdgeIndices: CORNER_ROAD_FACING_EDGE_INDICES,
     roadRowWidthM: 12,
+    buildingType: 'residential' as const,
   };
 
   it('Design A: a 12m road puts this plot in the MR33 10-18m frontage tier', () => {
@@ -53,5 +54,19 @@ describe('pipeline generalizes to a different plot shape and road width', () => 
     expect(r.podiumFootprint).not.toBeNull();
     expect(r.towerFootprintAreaSqm).toBeLessThan(r.podiumFootprintAreaSqm);
     expect(r.checklist).toHaveLength(5);
+  });
+
+  it('building type genuinely changes the open-space and parking rules, not just a label', () => {
+    const residential = evaluateScenario(input);
+    const office = evaluateScenario({ ...input, buildingType: 'office' });
+    // office open space is 10% of plot vs residential 30% - office should
+    // require less open space on the same plot/footprint sizing target.
+    expect(office.openSpace.worst.requiredOpenSpaceSqm).toBeLessThan(
+      residential.openSpace.worst.requiredOpenSpaceSqm
+    );
+    // residential tracks "units"; office has no unit concept.
+    expect(residential.parking.estimatedUnits).not.toBeNull();
+    expect(office.parking.estimatedUnits).toBeNull();
+    expect(office.eia.required).toBeNull();
   });
 });

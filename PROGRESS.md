@@ -4,17 +4,39 @@ Running log for the overnight build. Newest at the top. See `docs/decisions.md` 
 
 ## Status as of this checkpoint
 
-**Live and working:** https://shreyahhh.github.io/GeneralMachineAI/ (verified in a real browser, 0 console errors, both designs render and compute correctly). 43 tests passing, CI runs them on every push before deploying. Page title/meta updated.
+**Live and working:** https://shreyahhh.github.io/GeneralMachineAI/ (verified in a real browser, 0 console errors, both designs render and compute correctly). 45 tests passing, CI runs them on every push before deploying.
 
-**What you can manually test right now:** load the live URL, see the 3D site with real OSM buildings, toggle between Design A (slim tower) and Design B (podium + tower) and watch the 3D shape and checklist change together - including a genuine near-miss failure on Design B's open-space check (682 vs 685 sqm, off by 3 sqm on this plot).
+**What you can manually test right now:**
+- Draw your own plot (click "Draw your own plot", click each corner, double-click the last one to finish). The envelope, footprint, floor count, height and the whole pass/fail checklist recompute live from the real shape you drew - no reload, no hardcoded plot.
+- Tick/untick which edges of that plot face the road - the setback (and the red highlight on the map) updates immediately.
+- Change the road width number field - every width-dependent rule (Bylaw ข้อ 50, MR33 ข้อ 2, the opposite-road height ceiling ข้อ 49) re-evaluates live.
+- Switch building type between Residential (condo) and Office - this is a genuine rule change, not a label: open space drops from 30% to 10% of plot, and parking switches from "1 space per unit" to "1 space per 60 sqm of floor area" (ข้อ 84(6), verified against the primary source this session).
+- Toggle between Design A (slim tower) and Design B (podium + tower) and watch the 3D shape and checklist change together.
+- "Reset to sample" returns to the original placeholder pentagon at any time.
 
-**What's deliberately NOT done yet, and why:**
-- **Freehand plot-drawing UI (Terra Draw)** - not attempted. This is real interaction work I can't fully verify without you actually drawing on the map, so building it unattended risked shipping something subtly broken. The pipeline *is* now refactored to accept any plot + road-edge selection as parameters (see `scenario.ts`'s `ScenarioInput`), proven on a second, differently-shaped plot in `scenarioGeneralization.test.ts` - so wiring a drawn polygon in is a UI task now, not a pipeline rewrite.
-- **Exact plot position/shape** - still the placeholder pentagon from earlier in the session, not a surveyed parcel. Worth eyeballing against the real site on your first look.
-- **Parking floor area vs. FAR** - Design A still doesn't net parking out of FAR (Design B does). Worth deciding whether Design A needs the same treatment or whether having one design that doesn't model it is itself useful contrast.
-- Code-splitting: the production JS bundle is ~450KB gzipped (mostly MapLibre) - fine for a demo, flagged by the build as something to dynamic-import if it matters later.
+**Addressed this session (previously flagged as the 3 weakest assumptions):**
+- **Zone never verified** → now independently confirmed against the Bangkok Metropolitan Administration's own ArcGIS GIS REST service (not a secondary source) at the exact site coordinates: zone Y.8, sub-zone ย.8-19, FAR 6.0, OSR 5.0, brown, very-high-density residential - all matching the primary-source gazette text already cited. See `docs/rules.json`'s `zone_gis_verification`.
+- **Fictional plot** → fixed by letting you draw and edit your own plot directly on the map (Terra Draw), replacing the fixed placeholder as the thing the tool actually evaluates. The placeholder pentagon is still the default on load (clearly labeled as such) so there's always something to look at, but it's no longer the only option.
+- **Made-up numbers presented with false authority** → the floor-to-floor height assumption (3.2m) is now broken into a cited legal minimum (2.60m clear height, mr55_2543 ข้อ 22) plus a labeled ~0.6m structural/MEP allowance that is NOT cited; the parking-area-per-space assumption used to size Design B's podium is similarly broken into a cited 12 sqm bay (ข้อ 86) plus a labeled, uncited 18 sqm aisle-share assumption. Every checklist item's detail line now says exactly which clause is cited and which part (if any) is still an assumption.
 
-**If you want to keep me building**, the highest-value next steps in order: (1) Terra Draw plot drawing with your own verification, (2) repositioning the sample plot to a real parcel, (3) netting parking out of Design A too, (4) code-splitting for load time.
+**What's still a known limitation, and why:**
+- **Vertex-drag editing after drawing** - Terra Draw's select mode supports dragging corners to reshape an already-drawn polygon (confirmed working visually in a real browser session), but adding/removing a vertex mid-edit (via its midpoint-insertion feature) changes the edge count and can desync which edge index means "faces the road" - re-check the edge list after that kind of edit. Simple reshaping (dragging an existing corner) does not have this issue.
+- **Exact plot position** - drawing is now the way to fix this per-use, rather than something baked into the tool; the default pentagon is still a placeholder, clearly labeled.
+- **Parking floor area vs. FAR for Design A** - Design A still doesn't net parking out of FAR (Design B does). Worth deciding whether Design A needs the same treatment or whether having one design that doesn't model it is itself useful contrast.
+- **Office-building EIA threshold** - not researched; the tool explicitly says so in the checklist rather than misapplying the residential threshold.
+- Code-splitting: the production JS bundle is ~485KB gzipped (MapLibre + Turf + Terra Draw) - fine for a demo, flagged by the build as something to dynamic-import if it matters later.
+
+**If you want to keep me building**, the highest-value next steps in order: (1) net parking out of Design A's FAR too, (2) research the office EIA threshold instead of leaving it flagged, (3) harden edge-index tracking against mid-edit vertex insertion, (4) code-splitting for load time.
+
+## Milestone: live interactivity (draw/edit plot, road edges, road width, building type) + GIS zone verification + 3 researched assumptions, 45 tests passing
+
+- **Zone verification**: queried the BMA's own ArcGIS REST GIS service directly (`cpudgiapp.bangkok.go.th`, the live backend behind the City Planning Department's public zoning portal - the portal's web UI was blocked to automated browsers earlier in the session, but its underlying API was not) at the site's exact coordinates. Response independently confirms zone Y.8, FAR 6.0, OSR 5.0, brown, very-high-density residential - matching every figure already cited from the primary-source gazette text. Logged in `docs/rules.json`.
+- **Ceiling-height research**: read Ministerial Regulation No. 55 (B.E. 2543) ข้อ 22 via the Read tool's visual PDF rendering (same pdftotext-Thai-glyph-failure workaround used all session) and confirmed the residential minimum clear floor-to-floor height is 2.60m. `FLOOR_TO_FLOOR_M` in `constants.ts` is now `2.6 (cited) + 0.6 (labeled structural/MEP assumption)` instead of one opaque unsourced `3.2`.
+- **Office parking research**: confirmed ข้อ 83(6)/84(6) (office parking is area-based - 1 space per 60 sqm - and triggers at 300 sqm, unlike the condo per-unit rule) against the primary Bylaw 2544 text, on the same page as the already-cited ข้อ 86/88.
+- **Building type is now a real input, not a label**: `ScenarioInput.buildingType: 'residential' | 'office'` threads through both designs - open space drops to 10% of plot for office (ข้อ 52(2)/MR33 ข้อ 6(2)), parking switches to the area-based office ratio, and EIA is explicitly flagged as "not modeled for office" rather than misapplying the residential threshold.
+- **Terra Draw integration** (`App.tsx`): draw a polygon on the map, edit its vertices afterward, pick which edges face the road from a generated list (with live length in meters), edit the road ROW width in a number field - every change re-runs `evaluateScenario`/`evaluatePodiumTowerScenario` and re-renders the 3D envelope with no reload.
+- **Real bug caught by browser testing, not assumed away**: clicking "Redraw plot" after a first draw threw a console error ("no feature with id ... can not delete") - a race between my own `removeFeatures(ids)` call and Terra Draw's select-mode's own internal helper-point cleanup when switching modes. Fixed by using `draw.clear()` (the library's dedicated bulk-clear, which doesn't go through the same per-id removal path) instead of manually tracking and removing ids. Verified fixed by re-running the full draw → redraw → reset cycle in a live browser with 0 console errors afterward.
+- Verified end-to-end in a real (production-build) browser session, not just unit tests: drew a plot, watched the 3D envelope and every checklist number update live, toggled building type and watched the open-space/parking numbers genuinely change, redrew a second plot, reset to the sample - 0 console errors throughout.
 
 ## Milestone: Design B (podium + tower), 39 tests passing, live with a toggle
 

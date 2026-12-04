@@ -169,6 +169,13 @@ export function parkingSpacesRequired(units: Unit[]): number {
   return units.filter((u) => u.areaSqm >= PARKING.triggerUnitAreaSqm).length * PARKING.spacesPerUnit;
 }
 
+// ข้อ 83(6), 84(6): office parking is area-based, not per-unit, and only
+// triggers once total office floor area reaches 300 sqm.
+export function officeParkingSpacesRequired(totalFloorAreaSqm: number): number {
+  if (totalFloorAreaSqm < PARKING.officeTriggerFloorAreaSqm) return 0;
+  return Math.ceil(totalFloorAreaSqm / PARKING.officeSqmPerSpace);
+}
+
 export function eiaRequired(unitCount: number, totalFloorAreaSqm: number): boolean {
   return unitCount >= EIA_TRIGGER.minUnits || totalFloorAreaSqm >= EIA_TRIGGER.minFloorAreaSqm;
 }

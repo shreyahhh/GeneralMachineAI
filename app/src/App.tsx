@@ -1,10 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from 'terra-draw';
+import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
+import * as turf from '@turf/turf';
 import type { Feature, Polygon } from 'geojson';
 import { SITE } from './rules/constants';
-import { SAMPLE_PLOT } from './data/samplePlot';
-import { evaluateScenario, type ScenarioResult, type ChecklistItem } from './scenario';
+import { SAMPLE_PLOT, ROAD_FACING_EDGE_INDICES } from './data/samplePlot';
+import {
+  evaluateScenario,
+  type ScenarioResult,
+  type ChecklistItem,
+  type BuildingType,
+} from './scenario';
 import { evaluatePodiumTowerScenario, type PodiumTowerResult } from './scenarioB';
 import './App.css';
 
@@ -55,13 +63,48 @@ function checklistFor(design: Design, a: ScenarioResult, b: PodiumTowerResult): 
   return design === 'A' ? a.checklist : b.checklist;
 }
 
+/** Edges of a (closed) polygon ring, each with its endpoints and length in meters. */
+function plotEdges(plot: Feature<Polygon>): { index: number; lengthM: number }[] {
+  const ring = plot.geometry.coordinates[0];
+  const edgeCount = ring.length - 1;
+  return Array.from({ length: edgeCount }, (_, i) => ({
+    index: i,
+    lengthM: turf.distance(turf.point(ring[i]), turf.point(ring[i + 1]), { units: 'kilometers' }) * 1000,
+  }));
+}
+
+function roadEdgeFeatures(plot: Feature<Polygon>, roadFacingEdgeIndices: number[]) {
+  const ring = plot.geometry.coordinates[0];
+  const edgeCount = ring.length - 1;
+  return roadFacingEdgeIndices
+    .filter((i) => i >= 0 && i < edgeCount)
+    .map((i) => turf.lineString([ring[i], ring[i + 1]]));
+}
+
 function App() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const [design, setDesign] = useState<Design>('A');
-  const [scenarioA] = useState<ScenarioResult>(() => evaluateScenario());
-  const [scenarioB] = useState<PodiumTowerResult>(() => evaluatePodiumTowerScenario());
+  const drawRef = useRef<TerraDraw | null>(null);
+  const drawnFeatureIdRef = useRef<string | number | null>(null);
 
+  const [design, setDesign] = useState<Design>('A');
+  const [plot, setPlot] = useState<Feature<Polygon>>(SAMPLE_PLOT);
+  const [isUserPlot, setIsUserPlot] = useState(false);
+  const [roadFacingEdgeIndices, setRoadFacingEdgeIndices] = useState<number[]>(ROAD_FACING_EDGE_INDICES);
+  const [roadRowWidthM, setRoadRowWidthM] = useState<number>(SITE.roadRowWidthM);
+  const [buildingType, setBuildingType] = useState<BuildingType>('residential');
+  const [isDrawing, setIsDrawing] = useState(false);
+
+  const edges = useMemo(() => plotEdges(plot), [plot]);
+
+  const scenarioInput = useMemo(
+    () => ({ plot, roadFacingEdgeIndices, roadRowWidthM, buildingType }),
+    [plot, roadFacingEdgeIndices, roadRowWidthM, buildingType]
+  );
+  const scenarioA = useMemo(() => evaluateScenario(scenarioInput), [scenarioInput]);
+  const scenarioB = useMemo(() => evaluatePodiumTowerScenario(scenarioInput), [scenarioInput]);
+
+  // Map + Terra Draw setup - runs once.
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
 
@@ -92,6 +135,14 @@ function App() {
         paint: { 'fill-color': '#ffcc00', 'fill-opacity': 0.08 },
       });
 
+      map.addSource('road-edges', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'road-edges-line',
+        type: 'line',
+        source: 'road-edges',
+        paint: { 'line-color': '#ff4d4d', 'line-width': 5 },
+      });
+
       map.addSource('envelope', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
         id: 'envelope-extrusion',
@@ -104,33 +155,126 @@ function App() {
           'fill-extrusion-opacity': 0.85,
         },
       });
+
+      const adapter = new TerraDrawMapLibreGLAdapter({ map, coordinatePrecision: 9 });
+      const draw = new TerraDraw({
+        adapter,
+        modes: [
+          new TerraDrawPolygonMode(),
+          new TerraDrawSelectMode({
+            flags: {
+              polygon: {
+                feature: {
+                  draggable: true,
+                  coordinates: { draggable: true, deletable: true, midpoints: true },
+                },
+              },
+            },
+          }),
+        ],
+      });
+      draw.start();
+      draw.setMode('select');
+      drawRef.current = draw;
+
+      draw.on('finish', (id) => {
+        const snapshot = draw.getSnapshot();
+        const feature = snapshot.find((f) => f.id === id);
+        if (!feature || feature.geometry.type !== 'Polygon') return;
+        // No extra cleanup needed here: startDrawingPlot() already clears the
+        // whole store before entering polygon mode, so this is always the
+        // only feature present when 'finish' fires.
+        drawnFeatureIdRef.current = id;
+        setPlot(feature as Feature<Polygon>);
+        setIsUserPlot(true);
+        setRoadFacingEdgeIndices([0]); // sane default; user adjusts via the edge list
+        setIsDrawing(false);
+        draw.setMode('select');
+        draw.selectFeature(id);
+      });
+
+      draw.on('change', (ids, type) => {
+        if (type !== 'update' && type !== 'create') return;
+        const currentId = drawnFeatureIdRef.current;
+        if (currentId === null || !ids.includes(currentId)) return;
+        const snapshot = draw.getSnapshot();
+        const feature = snapshot.find((f) => f.id === currentId);
+        if (!feature || feature.geometry.type !== 'Polygon') return;
+        setPlot(feature as Feature<Polygon>);
+      });
     });
 
     return () => {
       map.remove();
       mapRef.current = null;
+      drawRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Keep the plot source + envelope + road-edge highlight in sync with state.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const apply = () => {
-      const source = map.getSource('envelope') as maplibregl.GeoJSONSource | undefined;
-      if (!source) return;
-      const massings = massingFeaturesFor(design, scenarioA, scenarioB);
-      source.setData({
-        type: 'FeatureCollection',
-        features: massings.map((m) => ({
-          ...m.geometry,
-          properties: { baseM: m.baseM, topM: m.heightM },
-        })) as any,
-      });
+      const plotSource = map.getSource('plot') as maplibregl.GeoJSONSource | undefined;
+      if (plotSource) plotSource.setData(plot);
+
+      const edgeSource = map.getSource('road-edges') as maplibregl.GeoJSONSource | undefined;
+      if (edgeSource) {
+        edgeSource.setData({
+          type: 'FeatureCollection',
+          features: roadEdgeFeatures(plot, roadFacingEdgeIndices) as any,
+        });
+      }
+
+      const envelopeSource = map.getSource('envelope') as maplibregl.GeoJSONSource | undefined;
+      if (envelopeSource) {
+        const massings = massingFeaturesFor(design, scenarioA, scenarioB);
+        envelopeSource.setData({
+          type: 'FeatureCollection',
+          features: massings.map((m) => ({
+            ...m.geometry,
+            properties: { baseM: m.baseM, topM: m.heightM },
+          })) as any,
+        });
+      }
     };
     if (map.isStyleLoaded()) apply();
     else map.once('load', apply);
-  }, [design, scenarioA, scenarioB]);
+  }, [design, scenarioA, scenarioB, plot, roadFacingEdgeIndices]);
+
+  const startDrawingPlot = () => {
+    const draw = drawRef.current;
+    if (!draw) return;
+    // clear() wipes the store directly, rather than removing ids one at a
+    // time through the mode-aware removeFeatures() path - that per-id path
+    // raced with a select mode's own helper-point cleanup when switching away
+    // from it (threw "no feature with id ... can not delete"); clear() sidesteps it.
+    draw.clear();
+    drawnFeatureIdRef.current = null;
+    setIsDrawing(true);
+    draw.setMode('polygon');
+  };
+
+  const resetToSamplePlot = () => {
+    const draw = drawRef.current;
+    if (draw) {
+      draw.clear();
+      draw.setMode('select');
+    }
+    drawnFeatureIdRef.current = null;
+    setIsDrawing(false);
+    setIsUserPlot(false);
+    setPlot(SAMPLE_PLOT);
+    setRoadFacingEdgeIndices(ROAD_FACING_EDGE_INDICES);
+  };
+
+  const toggleRoadEdge = (index: number) => {
+    setRoadFacingEdgeIndices((prev) =>
+      prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index].sort((a, b) => a - b)
+    );
+  };
 
   const stats = statsFor(design, scenarioA, scenarioB);
   const checklist = checklistFor(design, scenarioA, scenarioB);
@@ -142,9 +286,76 @@ function App() {
       <div className="panel">
         <h1>Krung Thon Buri Road — Y.8 feasibility</h1>
         <p className="subtitle">
-          Zone Y.8 (brown) · plot {plotAreaSqm.toFixed(0)} sqm · road ROW {SITE.roadRowWidthM} m
+          Zone Y.8 (brown) · plot {plotAreaSqm.toFixed(0)} sqm · road ROW {roadRowWidthM} m
         </p>
 
+        <h2>Plot</h2>
+        <div className="design-toggle">
+          <button className={isDrawing ? 'active' : ''} onClick={startDrawingPlot} disabled={isDrawing}>
+            {isDrawing ? 'Click map to draw…' : isUserPlot ? 'Redraw plot' : 'Draw your own plot'}
+          </button>
+          <button onClick={resetToSamplePlot} disabled={!isUserPlot && !isDrawing}>
+            Reset to sample
+          </button>
+        </div>
+        {isDrawing && (
+          <p className="note">
+            Click to place each corner, double-click (or press Enter) on the last one to finish. After
+            finishing, drag any corner to reshape it - the envelope updates live.
+          </p>
+        )}
+
+        <h2>Road-facing edges</h2>
+        <p className="note" style={{ marginTop: 0 }}>
+          Tick every edge of the plot that fronts the public road - this drives the road setback (vs. the
+          neighbor setback on the other edges) and is shown in red on the map.
+        </p>
+        <ul className="edge-list">
+          {edges.map((e) => (
+            <li key={e.index}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={roadFacingEdgeIndices.includes(e.index)}
+                  onChange={() => toggleRoadEdge(e.index)}
+                />
+                Edge {e.index + 1} · {e.lengthM.toFixed(1)} m
+              </label>
+            </li>
+          ))}
+        </ul>
+
+        <h2>Road width</h2>
+        <div className="road-width-row">
+          <input
+            type="number"
+            min={0}
+            step={0.1}
+            value={roadRowWidthM}
+            onChange={(ev) => setRoadRowWidthM(Math.max(0, Number(ev.target.value) || 0))}
+          />
+          <span>m (ROW)</span>
+        </div>
+        <p className="note" style={{ marginTop: 4 }}>
+          Default {SITE.roadRowWidthM} m is Krung Thon Buri Road, measured by the user via Google Maps - a
+          judgment call, not a surveyed figure (see docs/decisions.md). Changing it re-runs every
+          width-dependent rule (Bylaw ข้อ 50, MR33 ข้อ 2, ข้อ 49) immediately.
+        </p>
+
+        <h2>Building type</h2>
+        <div className="design-toggle">
+          <button
+            className={buildingType === 'residential' ? 'active' : ''}
+            onClick={() => setBuildingType('residential')}
+          >
+            Residential (condo)
+          </button>
+          <button className={buildingType === 'office' ? 'active' : ''} onClick={() => setBuildingType('office')}>
+            Office
+          </button>
+        </div>
+
+        <h2>Design</h2>
         <div className="design-toggle">
           <button className={design === 'A' ? 'active' : ''} onClick={() => setDesign('A')}>
             Design A — slim tower
@@ -177,7 +388,10 @@ function App() {
         </ul>
 
         <p className="note">
-          Placeholder plot shape (not yet user-drawn). See PROGRESS.md for known limitations.
+          {isUserPlot
+            ? 'Custom plot you drew - every figure above is recomputed live from its real shape.'
+            : 'Placeholder sample plot (not a surveyed parcel) - draw your own above to replace it.'}{' '}
+          See docs/decisions.md and PROGRESS.md for everything this tool still assumes vs. cites.
         </p>
       </div>
     </div>

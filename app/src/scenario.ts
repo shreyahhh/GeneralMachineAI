@@ -1,6 +1,6 @@
 import type { Feature, Polygon } from 'geojson';
 import { SAMPLE_PLOT, ROAD_FACING_EDGE_INDICES } from './data/samplePlot';
-import { SITE } from './rules/constants';
+import { SITE, FLOOR_TO_FLOOR_M } from './rules/constants';
 import {
   computeMaxFloorArea,
   computeZoningOsr,
@@ -13,6 +13,7 @@ import {
   openingSetback,
   allowedHeightByOppositeRoad,
   parkingSpacesRequired,
+  officeParkingSpacesRequired,
   eiaRequired,
 } from './rules/engine';
 import {
@@ -22,7 +23,6 @@ import {
   shrinkToArea,
 } from './geometry/envelope';
 
-const FLOOR_TO_FLOOR_M = 3.2;
 const ASSUMED_UNIT_AREA_SQM = 65;
 // Neighbor-edge setback tiers (perimeter >15m, opening >9m) both max out well
 // below any realistic tower height, so a conservative "assume tall" guess here
@@ -35,6 +35,8 @@ export interface ChecklistItem {
   pass: boolean;
   detail: string;
 }
+
+export type BuildingType = 'residential' | 'office';
 
 export interface ScenarioResult {
   plotAreaSqm: number;
@@ -55,8 +57,8 @@ export interface ScenarioResult {
     providedSqm: number;
     pass: boolean;
   };
-  parking: { requiredSpaces: number; estimatedUnits: number };
-  eia: { required: boolean };
+  parking: { requiredSpaces: number; estimatedUnits: number | null };
+  eia: { required: boolean | null };
   checklist: ChecklistItem[];
 }
 
@@ -64,12 +66,14 @@ export interface ScenarioInput {
   plot: Feature<Polygon>;
   roadFacingEdgeIndices: number[];
   roadRowWidthM: number;
+  buildingType: BuildingType;
 }
 
 export const DEFAULT_SCENARIO_INPUT: ScenarioInput = {
   plot: SAMPLE_PLOT,
   roadFacingEdgeIndices: ROAD_FACING_EDGE_INDICES,
   roadRowWidthM: SITE.roadRowWidthM,
+  buildingType: 'residential',
 };
 
 /**
@@ -78,7 +82,8 @@ export const DEFAULT_SCENARIO_INPUT: ScenarioInput = {
  * point is already generic per-edge geometry, not specific to one plot shape.
  */
 export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT): ScenarioResult {
-  const { plot, roadFacingEdgeIndices, roadRowWidthM } = input;
+  const { plot, roadFacingEdgeIndices, roadRowWidthM, buildingType } = input;
+  const isResidential = buildingType === 'residential';
   const plotAreaSqm = polygonAreaSqm(plot);
   const road = { rowWidthM: roadRowWidthM };
 
@@ -109,8 +114,8 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   // this site's enormous height headroom (see the opposite-road check below) easily
   // accommodates - not a code violation to be hidden, a design move to make explicit.
   const zoningOsrAtTarget = computeZoningOsr(far.effectiveMaxFloorAreaSqm);
-  const bylawOsr = computeBylawOpenSpace(plotAreaSqm, true);
-  const highRiseOsrAtTarget = computeHighRiseOpenSpace(plotAreaSqm, true, true);
+  const bylawOsr = computeBylawOpenSpace(plotAreaSqm, isResidential);
+  const highRiseOsrAtTarget = computeHighRiseOpenSpace(plotAreaSqm, isResidential, true);
   const requiredOpenSpaceSqm = worstCaseOpenSpace([
     zoningOsrAtTarget,
     bylawOsr,
@@ -131,15 +136,19 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   const maxAllowedHeightM = allowedHeightByOppositeRoad(roadSetback + road.rowWidthM);
 
   const zoningOsr = computeZoningOsr(totalFloorAreaSqm);
-  const highRiseOsr = computeHighRiseOpenSpace(plotAreaSqm, true, classification.isHighRiseOrXl);
+  const highRiseOsr = computeHighRiseOpenSpace(plotAreaSqm, isResidential, classification.isHighRiseOrXl);
   const worstOsr = worstCaseOpenSpace([zoningOsr, bylawOsr, highRiseOsr]);
   const providedOpenSpaceSqm = plotAreaSqm - footprintAreaSqm;
 
-  const estimatedUnits = Math.floor(totalFloorAreaSqm / ASSUMED_UNIT_AREA_SQM);
-  const requiredSpaces = parkingSpacesRequired(
-    Array.from({ length: estimatedUnits }, () => ({ areaSqm: ASSUMED_UNIT_AREA_SQM }))
-  );
-  const eia = { required: eiaRequired(estimatedUnits, totalFloorAreaSqm) };
+  const estimatedUnits = isResidential ? Math.floor(totalFloorAreaSqm / ASSUMED_UNIT_AREA_SQM) : null;
+  const requiredSpaces = isResidential
+    ? parkingSpacesRequired(Array.from({ length: estimatedUnits! }, () => ({ areaSqm: ASSUMED_UNIT_AREA_SQM })))
+    : officeParkingSpacesRequired(totalFloorAreaSqm);
+  const eia = { required: isResidential ? eiaRequired(estimatedUnits!, totalFloorAreaSqm) : null };
+
+  const openSpacePercent = isResidential
+    ? 'residential: 30% of plot (ข้อ 52(1)/MR33 ข้อ 6(1))'
+    : 'office/non-residential: 10% of plot (ข้อ 52(2)/MR33 ข้อ 6(2))';
 
   const checklist: ChecklistItem[] = [
     {
@@ -148,27 +157,39 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
       detail: 'zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5',
     },
     {
-      label: `Open space: ${providedOpenSpaceSqm.toFixed(0)} / ${worstOsr.requiredOpenSpaceSqm.toFixed(0)} sqm required (worst of 3 checks)`,
+      label: `Open space: ${providedOpenSpaceSqm.toFixed(0)} / ${worstOsr.requiredOpenSpaceSqm.toFixed(0)} sqm required (worst of 3 checks, ${openSpacePercent})`,
       pass: providedOpenSpaceSqm >= worstOsr.requiredOpenSpaceSqm,
-      detail: 'zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52(1); mr33_2535 ข้อ 6(1)',
+      detail: 'zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52; mr33_2535 ข้อ 6',
     },
     {
       label: `Height: ${heightM.toFixed(1)} / ${maxAllowedHeightM.toFixed(0)} m allowed by opposite-road rule`,
       pass: heightM <= maxAllowedHeightM,
-      detail: 'bma_bylaw_2544 ข้อ 49',
+      detail: 'bma_bylaw_2544 ข้อ 49; floor-to-floor assumes mr55_2543 ข้อ 22 (2.6m cited min. clear height) + 0.6m structural/MEP allowance (assumption)',
     },
-    {
-      label: `Parking: ${requiredSpaces} spaces required for ~${estimatedUnits} estimated units`,
-      pass: true,
-      detail: 'bma_bylaw_2544 ข้อ 83(3), 84(3)',
-    },
-    {
-      label: eia.required
-        ? 'EIA filing required (unit count or floor area threshold met)'
-        : 'No EIA filing required at this size',
-      pass: true,
-      detail: 'MONRE Notification B.E. 2561',
-    },
+    isResidential
+      ? {
+          label: `Parking: ${requiredSpaces} spaces required for ~${estimatedUnits} estimated units`,
+          pass: true,
+          detail: 'bma_bylaw_2544 ข้อ 83(3), 84(3) - 1 space per unit (unit >=60 sqm)',
+        }
+      : {
+          label: `Parking: ${requiredSpaces} spaces required (office, area-based)`,
+          pass: true,
+          detail: 'bma_bylaw_2544 ข้อ 83(6), 84(6) - 1 space per 60 sqm of office floor area',
+        },
+    isResidential
+      ? {
+          label: eia.required
+            ? 'EIA filing required (unit count or floor area threshold met)'
+            : 'No EIA filing required at this size',
+          pass: true,
+          detail: 'MONRE Notification B.E. 2561 (residential/condo threshold)',
+        }
+      : {
+          label: 'EIA trigger not modeled for office buildings',
+          pass: true,
+          detail: 'Residential EIA threshold (80 units / 4,000 sqm) does not apply to office use; no office-specific threshold was confirmed in this research pass - flagged, not guessed',
+        },
   ];
 
   return {

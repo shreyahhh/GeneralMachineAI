@@ -28,6 +28,15 @@
         "search_confirmed_no_newer_amendment": "Checked 2026-12-04; no amendment found after MR 69/2564."
       },
       {
+        "id": "mr55_2543",
+        "title": "กฎกระทรวง ฉบับที่ 55 (พ.ศ. 2543) ออกตามความในพระราชบัญญัติควบคุมอาคาร พ.ศ. 2522",
+        "english_title": "Ministerial Regulation No. 55 (B.E. 2543 / 2000) under the Building Control Act B.E. 2522 - general building characteristics (room sizes, stairs, open space, setbacks, opposite-road height rule)",
+        "gazette": "Royal Gazette Vol. 117, Part 75 Kor, 7 August 2000 (B.E. 2543)",
+        "issued": "2000-07-28",
+        "note": "Read in full via the Read tool's visual PDF rendering (pdftotext fails on this document's Thai glyph encoding, same as the other three primary sources). ข้อ 40-50 of this regulation correspond to - and in some editions supersede/restate - several Bylaw 2544 clauses already cited above (road setback, opposite-road height, boundary setback); both are cited where they independently confirm the same figure.",
+        "in_force": true
+      },
+      {
         "id": "bma_bylaw_2544",
         "title": "ข้อบัญญัติกรุงเทพมหานคร เรื่อง ควบคุมอาคาร พ.ศ. 2544",
         "english_title": "Bangkok Metropolitan Administration Building Control Bylaw B.E. 2544 (2001)",
@@ -43,7 +52,23 @@
     "chosen_location": "Krung Thon Buri Road (ถนนกรุงธนบุรี), Khlong San district (เขตคลองสาน), Bangkok",
     "zone": "Y.8 (ย.8)",
     "zone_color": "brown (สีน้ำตาล)",
-    "zone_confirmation": "Confirmed by secondary real-estate source as brown/Y.8 for the Khlong San frontage of Krung Thon Buri Road; consistent with Y.8's own stated objective ('inner-city residential, with scenic/natural-environment preservation') given the riverside location. NOT yet confirmed against the official BMA zoning GIS map (portal blocked automated access, see decisions.md) - do a manual check before finalizing.",
+    "zone_confirmation": "CONFIRMED against the official BMA zoning GIS map itself (not a secondary source) - see zone_gis_verification below for the query and raw response.",
+    "zone_gis_verification": {
+      "method": "Direct query of the Bangkok Metropolitan Administration's own ArcGIS REST GIS service (the live backend behind the City Planning Department's public zoning portal), not a secondary paraphrase.",
+      "endpoint": "https://cpudgiapp.bangkok.go.th/arcgis/rest/services/GI_Platform/BMAGI_Planing/MapServer/1 (layer 1 = \"แผนผังข้อกำหนดการใช้ประโยชน์ที่ดิน\" / Land Use Regulation Plan, within the \"กฎหมายผังเมือง\" service)",
+      "query_point": "lon 100.5106, lat 13.7196 (the site coordinate used throughout this project), queried 2026-12-04",
+      "raw_response_fields": {
+        "LUP_ZONE": "ย.๘",
+        "LUP_SUBZON": "ย.๘-๑๙",
+        "LUP_FAR": 6.0,
+        "LUP_OSR": 5.0,
+        "LUP_COLOUR": "เขตสีน้ำตาล",
+        "LUP_DEST": "ที่ดินประเภทที่อยู่อาศัยหนาแน่นมาก",
+        "LUP_MAX_HE": 0.0
+      },
+      "conclusion": "Independently confirms every figure already cited from the primary-source gazette text: zone Y.8 (sub-zone ย.8-19), brown, FAR 6:1, OSR 5% of floor area, no zoning-level height cap (LUP_MAX_HE = 0, consistent with height being governed by Bylaw 2544/MR33 instead, not the zoning plan). This resolves the earlier 'GIS portal blocked' caveat - the portal's web UI was blocked to automated browser access, but its underlying public ArcGIS REST API was not.",
+      "raw_response_saved_at": "scratchpad/bma_gis_zone_verification.json (session-local, not committed - contains only public government data, kept out of the repo as a size/noise call, not a confidentiality one)"
+    },
     "frontage_road": {
       "name_th": "ถนนกรุงธนบุรี",
       "name_en": "Krung Thon Buri Road",
@@ -273,6 +298,22 @@
     "engine_note": "Must be computed per edge/point of the building footprint against the real geometry of the facing road's opposite curb, not as a single flat height cap for the whole building."
   },
 
+  "minimum_room_height": {
+    "source": "mr55_2543",
+    "clause": "ข้อ ๒๒",
+    "quote_th": "ห้องหรือส่วนของอาคารที่ใช้ในการทำกิจกรรมต่าง ๆ ต้องมีระยะดิ่งไม่น้อยกว่าตามที่กำหนดไว้ดังต่อไปนี้ (๑) ห้องที่ใช้เป็นที่พักอาศัย บ้านแถว ห้องพักโรงแรม ห้องเรียนนักเรียนอนุบาล ครัวสำหรับอาคารอยู่อาศัย ห้องพักคนไข้พิเศษ ช่องทางเดินในอาคาร 2.60 เมตร (๒) ห้องที่ใช้เป็นสำนักงาน ห้องเรียน ห้องอาหาร ห้องโถงภัตตาคาร โรงงาน 3.00 เมตร ... ระยะดิ่งตามวรรคหนึ่งให้วัดจากพื้นถึงพื้น",
+    "translation": "Minimum clear vertical height ('ระยะดิ่ง', measured floor-to-floor per the clause's own closing line) by room use: residential/hotel-room/corridor >= 2.60m; office/classroom/dining >= 3.00m; retail/meeting-room/warehouse >= 3.50m; mezzanine sub-cases down to 2.40m.",
+    "value_used_for_residential_m": 2.60,
+    "application_to_this_project": {
+      "status": "This is the legal MINIMUM clear floor-to-floor height for residential use - a verified figure, not an assumption. It is NOT, by itself, the realistic total floor-to-floor height a residential tower is actually built at: the 2.60m is clear space only, and does not include the structural slab/beam depth and MEP (ducting, piping, ceiling void) stacked above it.",
+      "floor_to_floor_assumption_used": {
+        "value_m": 3.2,
+        "breakdown": "2.60 m cited legal minimum clear height (mr55_2543 ข้อ 22) + ~0.60 m assumed allowance for slab/beam depth and MEP space above the ceiling - a typical construction figure for a Bangkok residential tower, not itself cited to a specific clause.",
+        "note": "This replaces the earlier wholly-unsourced 3.2m constant. The 2.60m floor is now a real legal citation; only the ~0.6m structural/MEP allowance on top of it remains an engineering assumption (and is now labeled as exactly that, not folded invisibly into one number)."
+      }
+    }
+  },
+
   "condo_and_parking": {
     "condo_definition": {
       "term": "อาคารอยู่อาศัยรวม",
@@ -290,6 +331,16 @@
       "value": "1 car space per 1 unit",
       "quote_th": "อาคารอยู่อาศัยรวมหรืออาคารชุด ให้มีที่จอดรถ 1 คันต่อ 1 ห้องชุด"
     },
+    "office_building_type": {
+      "trigger_clause": "ข้อ ๘๓(๖)",
+      "trigger_quote_th": "สำนักงานที่มีพื้นที่ห้องทำงานรวมตั้งแต่ 300 ตารางเมตรขึ้นไป",
+      "trigger_translation": "An office building triggers the parking requirement once its combined working floor area reaches 300 sqm.",
+      "ratio_clause": "ข้อ ๘๔(๖)",
+      "ratio_quote_th": "สำนักงาน ให้มีที่จอดรถ 1 คันต่อพื้นที่อาคาร 60 ตารางเมตร",
+      "ratio_translation": "1 parking space per 60 sqm of office floor area - area-based, unlike the condo ratio which is per-unit.",
+      "open_space_for_office": "Office is non-residential for the purposes of bma_bylaw_2544 ข้อ 52(2) (10% of plot, not 30%) and mr33_2535 ข้อ 6(2) (10% of plot if high-rise/XL, not 30%) - this is what makes 'building type' a real input to the rule engine, not a cosmetic label.",
+      "verified_via": "Read tool visual render of bb2544.pdf, 2026-12-04 - this ratio was previously only a web-search claim; now confirmed against the primary source directly (ข้อ 83(6)/84(6) appear on the same page as the already-cited ข้อ 86/88)."
+    },
     "parking_bay_dimensions": {
       "clause": "ข้อ ๘๖",
       "perpendicular_bay": {"width_m": 2.4, "length_m": 5.0, "quote_th": "ในกรณีที่จอดรถตั้งฉากกับแนวทางเดินรถ ให้มีความกว้างไม่น้อยกว่า 2.40 เมตร และความยาวไม่น้อยกว่า 5 เมตร"},
@@ -300,6 +351,15 @@
       "clause": "ข้อ ๘๘",
       "two_way_m": 6.0,
       "one_way_m": 3.5
+    },
+    "gross_parking_area_per_space_used_in_tool": {
+      "value_sqm": 30,
+      "breakdown": {
+        "cited_bay_area_sqm": 12,
+        "cited_bay_area_source": "2.4m x 5.0m perpendicular bay, bma_bylaw_2544 ข้อ ๘๖ (already cited above)",
+        "assumed_aisle_share_sqm": 18,
+        "assumed_aisle_share_note": "Drive-aisle/ramp/circulation floor area apportioned per space - an industry rule-of-thumb figure for a double-loaded perpendicular layout, NOT cited to a specific clause. No Thai regulation found that fixes a total gross area per space including circulation; ข้อ ๘๘ fixes driveway WIDTH (6m two-way / 3.5m one-way) but not how much aisle area to apportion per bay. Searched specifically for this during the accuracy pass; flagging as an honest gap rather than inventing a citation."
+      }
     }
   },
 

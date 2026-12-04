@@ -73,7 +73,29 @@ export const PARKING = {
   bayLengthPerpendicularM: 5.0,
   drivewayTwoWayM: 6.0,
   drivewayOneWayM: 3.5,
+  // Gross floor area budgeted per parking space when sizing a podium: bay area
+  // is cited (ข้อ 86); the aisle/circulation share is an uncited industry
+  // rule-of-thumb (no Thai regulation found that fixes total area per space
+  // including circulation - see docs/rules.json condo_and_parking).
+  bayAreaSqm: 12, // 2.4 x 5.0, ข้อ 86
+  assumedAisleShareSqm: 18, // NOT cited - flagged assumption
+  // ข้อ 83(6), 84(6) - office ("สำนักงาน"), ratio is per floor area, not per unit
+  officeSqmPerSpace: 60,
+  officeTriggerFloorAreaSqm: 300,
 } as const;
+
+export const MIN_ROOM_HEIGHT = {
+  // mr55_2543 ข้อ 22 - legal minimum CLEAR floor-to-floor height by room use.
+  // A verified citation, not an assumption. Residential value used below.
+  residentialClearHeightM: 2.6,
+} as const;
+
+// 2.60m cited legal minimum (MIN_ROOM_HEIGHT.residentialClearHeightM) plus a
+// ~0.6m allowance for slab/beam depth and MEP space above the ceiling - a
+// typical construction figure for a Bangkok residential tower, NOT itself
+// cited to a specific clause. See docs/rules.json minimum_room_height.
+export const ASSUMED_STRUCTURAL_MEP_ALLOWANCE_M = 0.6;
+export const FLOOR_TO_FLOOR_M = MIN_ROOM_HEIGHT.residentialClearHeightM + ASSUMED_STRUCTURAL_MEP_ALLOWANCE_M;
 
 export const EIA_TRIGGER = {
   // Notification of Ministry of Natural Resources and Environment B.E. 2561
