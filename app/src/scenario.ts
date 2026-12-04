@@ -23,6 +23,7 @@ import {
   eiaRequired,
   estimateResidentialUnits,
   fireTruckAccessSatisfied,
+  solveParkingFloors,
 } from './rules/engine';
 import {
   polygonAreaSqm,
@@ -236,7 +237,14 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   // ข้อ 49 - shrink to fit under the binding cap, then re-derive the bands at
   // the new (lower, now-compliant) height for accurate reporting/rendering.
   if (footprint && heightM > maxAllowedHeightM && floorToFloorM > 0) {
-    const cappedFloors = Math.max(0, Math.floor(maxAllowedHeightM / floorToFloorM));
+    // Never cap below 1 floor - a building that collapses to 0 floors isn't
+    // "compliant," it's not a building, and every check would then trivially
+    // "pass" against nothing (confirmed bug: a large enough floor-to-floor
+    // assumption drove this to 0, and every further increase stayed stuck at
+    // 0 - the map showed nothing and the checklist showed all-green for an
+    // empty design). Floor at 1 and let the height check fail honestly if
+    // even a single floor at this floor-to-floor height doesn't fit.
+    const cappedFloors = Math.max(1, Math.floor(maxAllowedHeightM / floorToFloorM));
     if (cappedFloors < floors) {
       floors = cappedFloors;
       heightM = floors * floorToFloorM;
@@ -251,45 +259,28 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   // Net parking out of the FAR budget by reserving the bottom N floors of this
   // same slim footprint for parking, rather than leaving parking's location
   // unmodeled (as an earlier draft did, marking the parking checklist item
-  // "pass" unconditionally). Same two-pass convergence as Design B's podium
-  // sizing: estimate upper-floor area assuming no parking floors yet, derive
-  // required spaces, convert to a parking-floor count, subtract from the
-  // fixed total floor budget, repeat once more.
-  let upperFloors = floors;
-  let parkingFloors = 0;
-  let requiredSpaces = 0;
-  for (let pass = 0; pass < 2; pass++) {
-    const upperFloorAreaAtPass = upperFloors * footprintAreaSqm;
-    requiredSpaces = isResidential
+  // "pass" unconditionally). solveParkingFloors finds the smallest parking-
+  // floor count whose supply covers the demand of whatever's left for the
+  // upper use - monotonic in both directions, so unlike the fixed-pass loop
+  // this replaced, it can't oscillate for an unusual parking-area assumption.
+  const requiredSpacesFor = (upperFloorAreaSqm: number) =>
+    isResidential
       ? parkingSpacesRequired(
           Array.from(
-            { length: estimateResidentialUnits(upperFloorAreaAtPass, netToGrossFactor, unitAreaSqm) },
+            { length: estimateResidentialUnits(upperFloorAreaSqm, netToGrossFactor, unitAreaSqm) },
             () => ({ areaSqm: unitAreaSqm })
           )
         )
-      : officeParkingSpacesRequired(upperFloorAreaAtPass);
-    const neededParkingAreaSqm = requiredSpaces * parkingAreaPerSpaceSqm;
-    parkingFloors = footprintAreaSqm > 0 ? Math.ceil(neededParkingAreaSqm / footprintAreaSqm) : 0;
-    upperFloors = Math.max(0, floors - parkingFloors);
-  }
-  // requiredSpaces above is one pass stale (computed from upperFloors BEFORE
-  // this loop's last update), so it doesn't match the final upperFloorAreaSqm/
-  // estimatedUnits reported below - re-derive it once more from the final
-  // upperFloors so "N required" always matches "~M estimated units" on screen.
-  // parkingFloors/providedParkingSpaces are left as sized (always >= this
-  // final figure in practice; already demonstrably sufficient capacity).
+      : officeParkingSpacesRequired(upperFloorAreaSqm);
+  const { parkingFloors, requiredSpaces, providedSpaces: providedParkingSpaces } = solveParkingFloors(
+    floors,
+    (pf) => pf * footprintAreaSqm,
+    (pf) => (floors - pf) * footprintAreaSqm,
+    parkingAreaPerSpaceSqm,
+    requiredSpacesFor
+  );
+  const upperFloors = floors - parkingFloors;
   const upperFloorAreaSqm = upperFloors * footprintAreaSqm;
-  requiredSpaces = isResidential
-    ? parkingSpacesRequired(
-        Array.from(
-          { length: estimateResidentialUnits(upperFloorAreaSqm, netToGrossFactor, unitAreaSqm) },
-          () => ({ areaSqm: unitAreaSqm })
-        )
-      )
-    : officeParkingSpacesRequired(upperFloorAreaSqm);
-  const providedParkingSpaces = footprintAreaSqm > 0
-    ? Math.floor((parkingFloors * footprintAreaSqm) / parkingAreaPerSpaceSqm)
-    : 0;
   const parkingPass = providedParkingSpaces >= requiredSpaces;
 
   const zoningOsr = computeZoningOsr(totalFloorAreaSqm);

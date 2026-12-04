@@ -2,6 +2,17 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: UI/UX pass - two real engine bugs found from live feedback and fixed, panel decluttered, 82 tests passing
+
+Triggered by direct feedback ahead of a client-facing demo: a crowded road-width note, suspicion that "Floors" doesn't react to the parking-area assumption, unit size/net-to-gross appearing to do nothing, and floor-to-floor "kept increasing... went back to 0 and got stuck." Every complaint was reproduced live against the running app before any fix.
+
+- **Fixed: self-capping could collapse a design to 0 floors and get permanently stuck there.** A floor-to-floor value large enough that even 1 floor exceeds the ข้อ 49 envelope drove floors to exactly 0 (and stayed there on any further increase) - reproduced exactly as reported, with every checklist line trivially "passing" an empty, non-existent building. Fixed in both designs: self-capping now floors at 1, so an infeasible design correctly shows a FAILING height check instead of vanishing.
+- **Fixed: the parking-floor sizing loop could oscillate instead of converge** for an unusually large "parking area/space" assumption - reproduced live as "Floors: 10 (0 parking)" next to a FAILING parking line, an internally inconsistent result. Replaced the old fixed-pass loop in both designs with `solveParkingFloors()` (`rules/engine.ts`), a monotonic scan that's mathematically guaranteed not to oscillate. Also fixed the same kind of staleness in Design B's own podium height-cap (parking numbers weren't re-derived after a podium cap could shrink it).
+- **Clarified, not a bug: unit size/net-to-gross only affect parking/EIA, never the footprint/floor/height stats** - correct by design, but invisible without feedback. Added a live "→ ~N estimated units at these settings" line under the assumption inputs so changing either visibly moves a number immediately.
+- **Decluttered the panel**: the always-visible 77.7m-vs-73.37m measurement methodology note (and the analogous soi-width note) moved into a collapsed, expandable detail - nothing deleted, just not leading with a wall of provenance text. Same treatment for a new "New here? What this tool does" intro. Trimmed three other always-visible notes to one sentence each.
+- **Input polish**: fixed a controlled-input gotcha where clearing a field to retype a value briefly committed 0 on every keystroke; added sane min/max bounds to the four assumption inputs, clamped on blur rather than while typing.
+- 82 tests passing (8 new regression tests for both bugs), verified live against the dev server for every reproduced complaint, 0 console errors.
+
 ## Milestone: full pre-design-phase audit - a real geometry bug and a real crash risk found and fixed, one significant modeling gap flagged for a decision, 73 tests passing
 
 Requested as a ground-up correctness audit of the whole codebase against its own cited legal sources, not just recently-touched areas. See `docs/decisions.md` for full detail on every item below.

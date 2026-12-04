@@ -160,6 +160,39 @@ body,
   font-style: italic;
 }
 
+.note-details {
+  margin-top: 4px;
+}
+
+.note-details summary {
+  cursor: pointer;
+  color: #9aa5b1;
+  font-size: 11px;
+  font-style: italic;
+  list-style: none;
+}
+
+.note-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.note-details summary::before {
+  content: '▸ ';
+  font-style: normal;
+}
+
+.note-details[open] summary::before {
+  content: '▾ ';
+}
+
+.note-details summary:hover {
+  color: #d0d5db;
+}
+
+.note-details .note {
+  margin-top: 4px;
+}
+
 .edge-list {
   list-style: none;
   margin: 0 0 8px;

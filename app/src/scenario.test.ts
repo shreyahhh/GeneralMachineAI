@@ -142,4 +142,36 @@ describe('evaluateScenario respects editable assumptions', () => {
     expect(heightItem.pass).toBe(true);
   });
 
+  it('never self-caps below 1 floor, even when floor-to-floor is far too tall to fit under the envelope at all', () => {
+    // Regression: self-capping used to floor at Math.max(0, ...), so a large
+    // enough floor-to-floor assumption drove floors to 0 - reported live as
+    // "I kept increasing floor-to-floor and it went back to 0 and got stuck."
+    // A 0-floor building isn't a compliant design, it's not a design: every
+    // checklist line (including height) trivially "passed" an empty building.
+    // It should instead floor at 1 and let the height check fail honestly.
+    const extreme = evaluateScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      assumptions: { ...DEFAULT_ASSUMPTIONS, floorToFloorM: 100 },
+    });
+    expect(extreme.floors).toBe(1);
+    expect(extreme.heightM).toBe(100);
+    expect(extreme.heightM).toBeGreaterThan(extreme.maxAllowedHeightM);
+    const heightItem = extreme.checklist[2];
+    expect(heightItem.pass).toBe(false);
+  });
+
+  it('does not oscillate the parking-floor count for an unrealistically large parking-area assumption', () => {
+    // Regression: the old 2-pass parking loop could flip between a large
+    // parkingFloors estimate and 0 depending on where the fixed pass count
+    // happened to land, reported live as "Floors ... I think it's bugged."
+    const extreme = evaluateScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      assumptions: { ...DEFAULT_ASSUMPTIONS, parkingAreaPerSpaceSqm: 500 },
+    });
+    expect(extreme.parkingFloors).toBeGreaterThan(0);
+    expect(extreme.parkingFloors).toBeLessThanOrEqual(extreme.floors);
+    expect(extreme.parking.providedSpaces).toBeGreaterThanOrEqual(extreme.parking.requiredSpaces);
+    expect(extreme.parking.requiredSpaces).toBe(extreme.parking.estimatedUnits);
+  });
+
 });

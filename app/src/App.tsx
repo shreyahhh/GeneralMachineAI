@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from 'terra-draw';
@@ -95,6 +95,35 @@ function checklistFor(design: Design, a: ScenarioResult, b: PodiumTowerResult): 
   return design === 'A' ? a.checklist : b.checklist;
 }
 
+function estimatedUnitsFor(design: Design, a: ScenarioResult, b: PodiumTowerResult): number | null {
+  return design === 'A' ? a.parking.estimatedUnits : b.parking.estimatedUnits;
+}
+
+/** A short always-visible line with an optional expandable "why?" for anyone who wants the full detail - keeps the panel scannable for a first-time visitor without losing the detail for a curious/technical one. */
+function Aside({ summary, children }: { summary: string; children: ReactNode }) {
+  return (
+    <details className="note-details">
+      <summary>{summary}</summary>
+      <p className="note" style={{ marginTop: 4 }}>
+        {children}
+      </p>
+    </details>
+  );
+}
+
+// Sane real-world bounds for the four editable design assumptions - guards
+// against driving the design into degenerate territory (a 0-floor building,
+// an oscillating parking count) that a realistic project would never
+// consider in the first place. The underlying calculation is robust to any
+// value regardless (see rules/engine.ts's solveParkingFloors and scenario.ts's
+// floor-count floor of 1), so this is a UX guardrail, not a correctness fix.
+const ASSUMPTION_BOUNDS: Record<keyof ScenarioAssumptions, { min: number; max: number }> = {
+  unitAreaSqm: { min: 15, max: 500 },
+  floorToFloorM: { min: 2, max: 6 },
+  parkingAreaPerSpaceSqm: { min: 10, max: 100 },
+  netToGrossFactor: { min: 0.3, max: 1 },
+};
+
 /** Edges of a (closed) polygon ring, each with its endpoints and length in meters. */
 function plotEdges(plot: Feature<Polygon>): { index: number; lengthM: number }[] {
   const ring = plot.geometry.coordinates[0];
@@ -137,9 +166,26 @@ function App() {
   const [isDrawing, setIsDrawing] = useState(false);
   const [assumptions, setAssumptions] = useState<ScenarioAssumptions>(DEFAULT_ASSUMPTIONS);
 
-  const updateAssumption = <K extends keyof ScenarioAssumptions>(key: K, value: number) => {
+  const updateAssumption = <K extends keyof ScenarioAssumptions>(key: K, rawValue: string) => {
+    // Ignore a momentarily-empty field (e.g. select-all-and-retype) rather
+    // than committing Number('') === 0 - that briefly reset the whole design
+    // to a degenerate 0-floor/0-unit state on every keystroke of a retype,
+    // part of what read as "a little glitchy."
+    if (rawValue === '') return;
+    const value = Number(rawValue);
     if (!Number.isFinite(value)) return;
     setAssumptions((prev) => ({ ...prev, [key]: value }));
+  };
+
+  // Snaps an out-of-range assumption back to a sane bound once the user
+  // leaves the field, rather than while they're still typing (which would
+  // make it impossible to type a multi-digit number past the bound).
+  const clampAssumptionOnBlur = <K extends keyof ScenarioAssumptions>(key: K) => () => {
+    setAssumptions((prev) => {
+      const { min, max } = ASSUMPTION_BOUNDS[key];
+      const clamped = Math.min(max, Math.max(min, prev[key]));
+      return clamped === prev[key] ? prev : { ...prev, [key]: clamped };
+    });
   };
 
   const edges = useMemo(() => plotEdges(plot), [plot]);
@@ -405,6 +451,7 @@ function App() {
   const stats = statsFor(design, scenarioA, scenarioB);
   const checklist = checklistFor(design, scenarioA, scenarioB);
   const plotAreaSqm = design === 'A' ? scenarioA.plotAreaSqm : scenarioB.plotAreaSqm;
+  const estimatedUnits = estimatedUnitsFor(design, scenarioA, scenarioB);
 
   return (
     <div className="app-root">
@@ -415,6 +462,11 @@ function App() {
           Zone Y.8 (brown) · plot {plotAreaSqm.toFixed(0)} sqm · main road {roadRowWidthM} m
           {secondaryRoadFacingEdgeIndices.length > 0 ? ` · soi ${secondaryRoadRowWidthM} m` : ''}
         </p>
+        <Aside summary="New here? What this tool does">
+          Draw or pick a plot, mark which edges face a road, and see what you're legally allowed to build -
+          floor area, height, parking, open space - with two example designs that fit those limits. Every
+          rule is cited; every design choice is labeled. See docs/USER_GUIDE.md for a full walkthrough.
+        </Aside>
 
         <h2>Plot</h2>
         <div className="design-toggle">
@@ -434,10 +486,8 @@ function App() {
 
         <h2>Road-facing edges</h2>
         <p className="note" style={{ marginTop: 0 }}>
-          Mark each edge as the main road (red), a second road such as a soi behind the plot (orange), or
-          leave it unmarked for a neighboring lot. Each road gets its own setback and its own opposite-road
-          height ceiling - ข้อ 49 uses whichever road is nearest at each point, so the envelope runs high near
-          the main road and steps down toward a narrower soi.
+          Mark which edges face a road - Main (red) or Soi (orange). Each road gets its own setback and
+          height limit.
         </p>
         <ul className="edge-list">
           {edges.map((e) => (
@@ -472,36 +522,37 @@ function App() {
             min={0}
             step={0.1}
             value={roadRowWidthM}
-            onChange={(ev) => setRoadRowWidthM(Math.max(0, Number(ev.target.value) || 0))}
+            onChange={(ev) => setRoadRowWidthM(ev.target.value === '' ? roadRowWidthM : Math.max(0, Number(ev.target.value) || 0))}
           />
           <span>m main road (ROW)</span>
         </div>
-        <p className="note" style={{ marginTop: 4 }}>
-          77.7 m is the user's own satellite property-line-to-property-line measurement (±3 m) at this
-          location - a different methodology than an earlier 73.37 m Google-Maps-tool reading elsewhere on
-          the same road (see docs/decisions.md). Changing it re-runs every width-dependent rule (Bylaw ข้อ 50,
-          MR33 ข้อ 2, ข้อ 49) immediately.
-        </p>
+        <Aside summary="Measured from satellite imagery (±3 m) - why this number?">
+          A different methodology than an earlier 73.37 m reading taken elsewhere on the same road (see{' '}
+          docs/decisions.md). Changing it re-runs every width-dependent rule immediately.
+        </Aside>
         {secondaryRoadFacingEdgeIndices.length > 0 && (
           <>
-            <div className="road-width-row">
+            <div className="road-width-row" style={{ marginTop: 10 }}>
               <input
                 type="number"
                 min={0}
                 step={0.1}
                 value={secondaryRoadRowWidthM}
-                onChange={(ev) => setSecondaryRoadRowWidthM(Math.max(0, Number(ev.target.value) || 0))}
+                onChange={(ev) =>
+                  setSecondaryRoadRowWidthM(
+                    ev.target.value === '' ? secondaryRoadRowWidthM : Math.max(0, Number(ev.target.value) || 0)
+                  )
+                }
               />
               <span>m soi (ROW)</span>
               <button className="preset-button" onClick={applyNarrowSoiPreset}>
                 Narrow soi (6m)
               </button>
             </div>
-            <p className="note" style={{ marginTop: 4 }}>
-              10 m is a provisional judgment call for Soi Krung Thonburi 6 - NOT independently verified (an
-              OSM lookup was attempted and did not return a confirmed width in time). The preset snaps it to
-              6m so the stepped envelope on the soi side is immediately visible.
-            </p>
+            <Aside summary="Not yet field-verified - a placeholder">
+              An OSM lookup was attempted and did not return a confirmed width in time. "Narrow soi" snaps it
+              to 6 m so the stepped envelope is immediately visible.
+            </Aside>
           </>
         )}
 
@@ -520,18 +571,18 @@ function App() {
 
         <h2>Assumptions (editable)</h2>
         <p className="note" style={{ marginTop: 0 }}>
-          None of these four are cited to a specific clause - they're engineering design choices you can
-          change. Everything else on this page is either a cited rule or clearly marked as an assumption in
-          its own detail line.
+          Design choices, not legal minimums - change these freely.
         </p>
         <div className="assumption-row">
           <label>Unit size</label>
           <input
             type="number"
-            min={1}
+            min={ASSUMPTION_BOUNDS.unitAreaSqm.min}
+            max={ASSUMPTION_BOUNDS.unitAreaSqm.max}
             step={1}
             value={assumptions.unitAreaSqm}
-            onChange={(ev) => updateAssumption('unitAreaSqm', Number(ev.target.value))}
+            onChange={(ev) => updateAssumption('unitAreaSqm', ev.target.value)}
+            onBlur={clampAssumptionOnBlur('unitAreaSqm')}
           />
           <span>sqm</span>
         </div>
@@ -539,17 +590,17 @@ function App() {
           <label>Floor-to-floor</label>
           <input
             type="number"
-            min={0.1}
+            min={ASSUMPTION_BOUNDS.floorToFloorM.min}
+            max={ASSUMPTION_BOUNDS.floorToFloorM.max}
             step={0.1}
             value={assumptions.floorToFloorM}
-            onChange={(ev) => updateAssumption('floorToFloorM', Number(ev.target.value))}
+            onChange={(ev) => updateAssumption('floorToFloorM', ev.target.value)}
+            onBlur={clampAssumptionOnBlur('floorToFloorM')}
           />
           <span>m</span>
         </div>
         <p className="note" style={{ marginTop: 0 }}>
-          Legal minimum (mr55_2543 ข้อ 22, already floor-to-floor, not clear-height-only):{' '}
-          {buildingType === 'residential' ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM}m for{' '}
-          {buildingType}.
+          Legal minimum: {buildingType === 'residential' ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM}m for {buildingType}.
           {assumptions.floorToFloorM <
           (buildingType === 'residential' ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM)
             ? ' Current value is BELOW this legal minimum.'
@@ -559,10 +610,12 @@ function App() {
           <label>Parking area/space</label>
           <input
             type="number"
-            min={1}
+            min={ASSUMPTION_BOUNDS.parkingAreaPerSpaceSqm.min}
+            max={ASSUMPTION_BOUNDS.parkingAreaPerSpaceSqm.max}
             step={1}
             value={assumptions.parkingAreaPerSpaceSqm}
-            onChange={(ev) => updateAssumption('parkingAreaPerSpaceSqm', Number(ev.target.value))}
+            onChange={(ev) => updateAssumption('parkingAreaPerSpaceSqm', ev.target.value)}
+            onBlur={clampAssumptionOnBlur('parkingAreaPerSpaceSqm')}
           />
           <span>sqm</span>
         </div>
@@ -570,14 +623,21 @@ function App() {
           <label>Net-to-gross</label>
           <input
             type="number"
-            min={0.01}
-            max={1}
+            min={ASSUMPTION_BOUNDS.netToGrossFactor.min}
+            max={ASSUMPTION_BOUNDS.netToGrossFactor.max}
             step={0.01}
             value={assumptions.netToGrossFactor}
-            onChange={(ev) => updateAssumption('netToGrossFactor', Number(ev.target.value))}
+            onChange={(ev) => updateAssumption('netToGrossFactor', ev.target.value)}
+            onBlur={clampAssumptionOnBlur('netToGrossFactor')}
           />
           <span>(unit count only)</span>
         </div>
+        {estimatedUnits !== null && (
+          <p className="note" style={{ marginTop: 6 }}>
+            → ~{estimatedUnits} estimated units at these settings. Unit size and net-to-gross affect this
+            line (and the parking/EIA checks below it) only - not the footprint, floors, or height.
+          </p>
+        )}
 
         <h2>Design</h2>
         <div className="design-toggle">
@@ -617,8 +677,7 @@ function App() {
         <p className="note">
           {isUserPlot
             ? 'Custom plot you drew - every figure above is recomputed live from its real shape.'
-            : 'Default through-lot site (Krung Thon Buri Road to Soi Krung Thonburi 6) - positioned from a satellite screenshot, not a surveyed parcel. Draw your own above to replace it.'}{' '}
-          See docs/decisions.md and PROGRESS.md for everything this tool still assumes vs. cites.
+            : 'Default site positioned from a satellite screenshot, not a surveyed parcel - draw your own above to replace it.'}
         </p>
       </div>
     </div>

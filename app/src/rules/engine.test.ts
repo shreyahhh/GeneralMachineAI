@@ -16,6 +16,7 @@ import {
   eiaRequired,
   estimateResidentialUnits,
   fireTruckAccessSatisfied,
+  solveParkingFloors,
 } from './engine';
 
 describe('computeMaxFloorArea', () => {
@@ -158,6 +159,55 @@ describe('parkingSpacesRequired', () => {
   it('requires one space per unit >=60 sqm, and none for smaller studio units', () => {
     const units = [{ areaSqm: 65 }, { areaSqm: 90 }, { areaSqm: 45 }];
     expect(parkingSpacesRequired(units)).toBe(2);
+  });
+});
+
+describe('solveParkingFloors', () => {
+  const unitsRequiringOneSpaceEach = (count: number) =>
+    parkingSpacesRequired(Array.from({ length: count }, () => ({ areaSqm: 65 })));
+
+  it('finds the smallest parking-floor count whose supply covers demand, for an ordinary assumption', () => {
+    // 10 floors total, 1260 sqm footprint, 65 sqm units, 0.8 net-to-gross, 30 sqm/space -
+    // same numbers as the real default site, where 3 parking floors is already known-correct.
+    const solution = solveParkingFloors(
+      10,
+      (pf) => pf * 1260,
+      (pf) => (10 - pf) * 1260,
+      30,
+      (areaSqm) => unitsRequiringOneSpaceEach(Math.floor((areaSqm * 0.8) / 65))
+    );
+    expect(solution.parkingFloors).toBe(3);
+    expect(solution.providedSpaces).toBeGreaterThanOrEqual(solution.requiredSpaces);
+  });
+
+  it('does not oscillate for an unrealistically large parking-area-per-space assumption', () => {
+    // Regression: the fixed 2-pass loop this replaced could flip between a
+    // large parkingFloors estimate and 0 forever for a large enough
+    // parking-area assumption, because demand collapses to 0 once
+    // upperFloorAreaSqm is clamped to 0 (reported as "the Floors stat looks
+    // bugged" by a user testing the live UI). The monotonic scan always
+    // settles on a single consistent answer instead.
+    const solution = solveParkingFloors(
+      10,
+      (pf) => pf * 1260,
+      (pf) => (10 - pf) * 1260,
+      500, // unrealistically large sqm/space
+      (areaSqm) => unitsRequiringOneSpaceEach(Math.floor((areaSqm * 0.8) / 65))
+    );
+    expect(solution.parkingFloors).toBeGreaterThan(0);
+    expect(solution.parkingFloors).toBeLessThanOrEqual(10);
+    expect(solution.providedSpaces).toBeGreaterThanOrEqual(solution.requiredSpaces);
+  });
+
+  it('never returns more parking floors than are physically available', () => {
+    const solution = solveParkingFloors(
+      5,
+      (pf) => pf * 1000,
+      (pf) => (5 - pf) * 1000,
+      1000, // demand would need far more floors than exist
+      (areaSqm) => unitsRequiringOneSpaceEach(Math.floor(areaSqm / 65))
+    );
+    expect(solution.parkingFloors).toBeLessThanOrEqual(5);
   });
 });
 

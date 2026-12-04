@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { evaluatePodiumTowerScenario } from './scenarioB';
+import { DEFAULT_SCENARIO_INPUT, DEFAULT_ASSUMPTIONS } from './scenario';
 
 describe('evaluatePodiumTowerScenario (Design B - podium + tower)', () => {
   const r = evaluatePodiumTowerScenario();
@@ -49,5 +50,42 @@ describe('evaluatePodiumTowerScenario (Design B - podium + tower)', () => {
   it('produces sloped height bands for both podium and tower instead of one flat number', () => {
     expect(r.podiumHeightBands.length).toBeGreaterThan(0);
     expect(r.towerHeightBands.length).toBeGreaterThan(0);
+  });
+});
+
+describe('evaluatePodiumTowerScenario - same extreme-assumption regressions as Design A', () => {
+  it('never self-caps podium or tower below 1 floor, even when floor-to-floor is far too tall to fit', () => {
+    const extreme = evaluatePodiumTowerScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      assumptions: { ...DEFAULT_ASSUMPTIONS, floorToFloorM: 100 },
+    });
+    expect(extreme.podiumFloors).toBeGreaterThanOrEqual(1);
+    expect(extreme.towerFloors).toBeGreaterThanOrEqual(1);
+    expect(extreme.totalHeightM).toBeGreaterThan(extreme.maxAllowedHeightM);
+    const heightItem = extreme.checklist[2];
+    expect(heightItem.pass).toBe(false);
+  });
+
+  it('does not oscillate the podium parking-floor count for an unrealistically large parking-area assumption', () => {
+    const extreme = evaluatePodiumTowerScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      assumptions: { ...DEFAULT_ASSUMPTIONS, parkingAreaPerSpaceSqm: 500 },
+    });
+    expect(extreme.podiumFloors).toBeGreaterThan(0);
+    expect(extreme.parking.providedSpaces).toBeGreaterThanOrEqual(extreme.parking.requiredSpaces);
+    expect(extreme.parking.requiredSpaces).toBe(extreme.parking.estimatedUnits);
+  });
+
+  it('keeps parking supply/demand consistent even when the podium itself gets height-capped', () => {
+    // Regression: parkingFloorAreaSqm/providedParkingSpaces used to be sized
+    // once (before the podium's own ข้อ 49 self-cap could shrink it) and
+    // never re-derived, so a capped podium could report stale parking
+    // numbers inconsistent with its own final floor count.
+    const r = evaluatePodiumTowerScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      assumptions: { ...DEFAULT_ASSUMPTIONS, floorToFloorM: 20 },
+    });
+    expect(r.parkingFloorAreaSqm).toBeCloseTo(r.podiumFloors * r.podiumFootprintAreaSqm, 0);
+    expect(r.parking.providedSpaces).toBeGreaterThanOrEqual(0);
   });
 });

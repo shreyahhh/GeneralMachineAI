@@ -13,6 +13,7 @@ import {
   eiaRequired,
   estimateResidentialUnits,
   fireTruckAccessSatisfied,
+  solveParkingFloors,
 } from './rules/engine';
 import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorArea } from './geometry/envelope';
 import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
@@ -109,31 +110,41 @@ export function evaluatePodiumTowerScenario(
     : null;
   const towerFootprintAreaSqm = towerFootprint ? polygonAreaSqm(towerFootprint) : 0;
 
-  // two-pass netting: size the podium for parking, net that out of the FAR
-  // budget, then re-check whether the resulting (smaller) unit count still
-  // needs the same amount of parking. Converges in practice within 2 passes
-  // for the ratios involved here - not a full fixed-point solve.
-  let upperFloorAreaSqm = far.effectiveMaxFloorAreaSqm;
-  let podiumFloors = 0;
-  let parkingFloorAreaSqm = 0;
-  let requiredSpaces = 0;
-  for (let pass = 0; pass < 2; pass++) {
-    requiredSpaces = isResidential
+  // Size the podium for parking, netting that floor area out of the shared
+  // FAR budget before sizing the tower - solveParkingFloors finds the
+  // smallest podium-floor count whose supply covers demand for whatever
+  // budget is left, which is monotonic in both directions so it can't
+  // oscillate the way a fixed-pass loop could for an unusual parking-area
+  // assumption (confirmed bug, same root cause as Design A's - see
+  // rules/engine.ts). maxPodiumFloorsIfAllFar is a safe upper bound for the
+  // scan: devoting the ENTIRE FAR budget to podium-footprint floors is the
+  // most podium floors that could ever be justified.
+  const maxPodiumFloorsIfAllFar = floorsFromFloorArea(far.effectiveMaxFloorAreaSqm, podiumFootprintAreaSqm);
+  const requiredSpacesFor = (areaSqm: number) =>
+    isResidential
       ? parkingSpacesRequired(
           Array.from(
-            { length: estimateResidentialUnits(upperFloorAreaSqm, netToGrossFactor, unitAreaSqm) },
+            { length: estimateResidentialUnits(areaSqm, netToGrossFactor, unitAreaSqm) },
             () => ({ areaSqm: unitAreaSqm })
           )
         )
-      : officeParkingSpacesRequired(upperFloorAreaSqm);
-    const neededParkingAreaSqm = requiredSpaces * parkingAreaPerSpaceSqm;
-    podiumFloors = podiumFootprintAreaSqm > 0 ? Math.ceil(neededParkingAreaSqm / podiumFootprintAreaSqm) : 0;
-    parkingFloorAreaSqm = podiumFloors * podiumFootprintAreaSqm;
-    upperFloorAreaSqm = Math.max(0, far.effectiveMaxFloorAreaSqm - parkingFloorAreaSqm);
-  }
-  const providedParkingSpaces = podiumFootprintAreaSqm > 0
-    ? Math.floor((podiumFloors * podiumFootprintAreaSqm) / parkingAreaPerSpaceSqm)
-    : 0;
+      : officeParkingSpacesRequired(areaSqm);
+  const {
+    parkingFloors: podiumFloorsSolved,
+    requiredSpaces: requiredSpacesSolved,
+    providedSpaces: providedParkingSpacesSolved,
+  } = solveParkingFloors(
+    maxPodiumFloorsIfAllFar,
+    (pf) => pf * podiumFootprintAreaSqm,
+    (pf) => far.effectiveMaxFloorAreaSqm - pf * podiumFootprintAreaSqm,
+    parkingAreaPerSpaceSqm,
+    requiredSpacesFor
+  );
+  let podiumFloors = podiumFloorsSolved;
+  let requiredSpaces = requiredSpacesSolved;
+  let providedParkingSpaces = providedParkingSpacesSolved;
+  let parkingFloorAreaSqm = podiumFloors * podiumFootprintAreaSqm;
+  let upperFloorAreaSqm = Math.max(0, far.effectiveMaxFloorAreaSqm - parkingFloorAreaSqm);
 
   let towerFloors = floorsFromFloorArea(upperFloorAreaSqm, towerFootprintAreaSqm);
   let towerHeightM = towerFloors * floorToFloorM;
@@ -162,15 +173,28 @@ export function evaluatePodiumTowerScenario(
   // real-world response is fewer floors, not a design that silently violates
   // ข้อ 49. Podium first (it sets the base the tower's absolute height adds
   // to), then the tower against what's left of the cap above that base.
+  // Never cap below 1 floor each - a podium or tower that collapses to 0
+  // floors isn't a compliant design, it's not a design (confirmed bug: a
+  // large enough floor-to-floor assumption could drive this to 0 and get
+  // stuck there, with every checklist line trivially "passing" an empty
+  // building). Floor at 1 and let the height check fail honestly instead.
   if (podiumFootprint && podiumHeightM > podiumCapM && floorToFloorM > 0) {
-    const cappedPodiumFloors = Math.max(0, Math.floor(podiumCapM / floorToFloorM));
+    const cappedPodiumFloors = Math.max(1, Math.floor(podiumCapM / floorToFloorM));
     if (cappedPodiumFloors < podiumFloors) {
       podiumFloors = cappedPodiumFloors;
       podiumHeightM = podiumFloors * floorToFloorM;
+      // keep parking-area/supply consistent with the now-smaller podium,
+      // same reasoning as re-deriving requiredSpaces after the tower cap below
+      parkingFloorAreaSqm = podiumFloors * podiumFootprintAreaSqm;
+      providedParkingSpaces =
+        parkingAreaPerSpaceSqm > 0 ? Math.floor(parkingFloorAreaSqm / parkingAreaPerSpaceSqm) : 0;
+      upperFloorAreaSqm = Math.max(0, far.effectiveMaxFloorAreaSqm - parkingFloorAreaSqm);
+      towerFloors = floorsFromFloorArea(upperFloorAreaSqm, towerFootprintAreaSqm);
+      towerHeightM = towerFloors * floorToFloorM;
     }
   }
   if (towerFootprint && podiumHeightM + towerHeightM > towerCapM && floorToFloorM > 0) {
-    const cappedTowerFloors = Math.max(0, Math.floor((towerCapM - podiumHeightM) / floorToFloorM));
+    const cappedTowerFloors = Math.max(1, Math.floor((towerCapM - podiumHeightM) / floorToFloorM));
     if (cappedTowerFloors < towerFloors) {
       towerFloors = cappedTowerFloors;
       towerHeightM = towerFloors * floorToFloorM;
