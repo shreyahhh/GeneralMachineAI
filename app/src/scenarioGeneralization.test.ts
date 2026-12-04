@@ -143,9 +143,11 @@ describe('through-lot default site (two roads, two setback tiers, one sloped env
     const r = evaluateScenario();
     const mainRoadEdge = DEFAULT_SCENARIO_INPUT.roadFacingEdgeIndices[0];
     const soiEdge = DEFAULT_SCENARIO_INPUT.secondaryRoadFacingEdgeIndices![0];
-    // both happen to floor to the same 6m high-rise minimum on this plot
-    // (confirming the floor applies to both), but each is computed from its
-    // OWN road width independently, not copy-pasted from the other.
+    // Both clear 6m from their own ORDINARY tier here (not a high-rise floor -
+    // the default site isn't high-rise/XL with the real 4m soi width): the
+    // main road's 10%-of-width boundary tier (7.77m) and the soi's fixed
+    // under-10m-wide tier (6m) are each computed from their own road width
+    // independently, not copy-pasted from the other.
     expect(r.setbacksByEdge[mainRoadEdge]).toBeGreaterThanOrEqual(6);
     expect(r.setbacksByEdge[soiEdge]).toBeGreaterThanOrEqual(6);
   });
@@ -156,7 +158,7 @@ describe('through-lot default site (two roads, two setback tiers, one sloped env
     const highZoneCap = Math.max(...caps);
     const lowZoneCap = Math.min(...caps);
     expect(highZoneCap).toBeGreaterThan(100); // main road (77.7m) clears easily
-    expect(lowZoneCap).toBeLessThan(40); // soi (provisional 10m) is the real constraint
+    expect(lowZoneCap).toBeLessThan(40); // soi (4m) is the real constraint
     expect(lowZoneCap).toBeCloseTo(r.maxAllowedHeightM, 0); // the soi zone is what actually binds
   });
 

@@ -2,6 +2,12 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: soi width is now a real, field-verified number (4m)
+
+Soi Krung Thonburi 6 is 4m wide, measured on Google Maps. Updated the default (`soiRowWidthM` in `rules/constants.ts`, `docs/rules.json`) from the old 10m placeholder to 4m, removed the now-unneeded "Narrow soi (6m)" preset button and its CSS, and rewrote the soi-width note in the UI and `docs/USER_GUIDE.md` to state the real figure instead of flagging it as unverified.
+
+The narrower, accurate width tightens the sloped height envelope on that side enough that the default site is no longer high-rise/XL (6 floors/19.2m instead of the old inflated-headroom result) - a real, correct consequence of better input data, not a bug. Updated `scenario.test.ts`'s high-rise-classification test to assert the new correct value, and moved the MR33 ข้อ 4 high-rise-neighbor-setback regression test onto a dedicated wider-soi override so that behavior stays covered independent of the real default's classification. 86 tests passing, `tsc -b` and production build clean.
+
 ## Milestone: soi-width verification guidance added; confirmed a user-reported control overlap was a stale cache, not a new bug
 
 - Rewrote the soi (secondary road) width placeholder note to give three concrete ways to verify the real width (site measurement, satellite building-line measurement - same method as the main road figure, or an official Bangkok district/planning record) instead of just saying "not yet verified." Text-only, 86 tests passing, 0 console errors.

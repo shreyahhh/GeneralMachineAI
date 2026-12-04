@@ -32,24 +32,30 @@ describe('evaluateScenario (through-lot default site: Krung Thon Buri Road to So
     expect(r.heightM).toBeLessThanOrEqual(r.maxAllowedHeightM);
     const caps = r.heightBands.map((b) => b.capHeightM);
     expect(Math.max(...caps)).toBeGreaterThan(100); // main-road zone clears easily, same finding as the old single-road site
-    expect(Math.min(...caps)).toBeLessThan(40); // the narrow soi (provisional 10m) is the real binding constraint here
+    expect(Math.min(...caps)).toBeLessThan(40); // the 4m soi is the real binding constraint here
   });
 
-  it('classifies the resulting building as high-rise given the floor count this FAR produces', () => {
-    expect(r.classification.isHighRiseOrXl).toBe(true);
+  it('is not high-rise/XL once sloped by the real 4m soi width - auto-resizes down instead of violating the envelope', () => {
+    expect(r.classification.isHighRiseOrXl).toBe(false);
+    expect(r.floors).toBeGreaterThan(0);
   });
 
   it('MR33 ข้อ 4 floors neighbor-edge setbacks at 6m too, not just road-facing ones, once high-rise/XL', () => {
     // Earlier draft only applied the 6m high-rise floor via effectiveRoadSetback
     // on road-facing edges, leaving neighbor edges at their smaller ordinary
     // (perimeter/opening) setback - a real gap against ข้อ 4's "every property
-    // line or public road" wording.
-    const neighborEdgeIndices = r.setbacksByEdge
+    // line or public road" wording. The default site isn't high-rise/XL with
+    // the real 4m soi width, so this test forces that classification directly
+    // (a wider soi lifts the sloped height cap enough to clear the XL
+    // floor-area threshold) to keep the behavior covered.
+    const highRise = evaluateScenario({ ...DEFAULT_SCENARIO_INPUT, secondaryRoadRowWidthM: 10 });
+    expect(highRise.classification.isHighRiseOrXl).toBe(true);
+    const neighborEdgeIndices = highRise.setbacksByEdge
       .map((_, i) => i)
       .filter((i) => !DEFAULT_SCENARIO_INPUT.roadFacingEdgeIndices.includes(i));
     expect(neighborEdgeIndices.length).toBeGreaterThan(0);
     for (const i of neighborEdgeIndices) {
-      expect(r.setbacksByEdge[i]).toBeGreaterThanOrEqual(6);
+      expect(highRise.setbacksByEdge[i]).toBeGreaterThanOrEqual(6);
     }
   });
 

@@ -12,7 +12,7 @@ The map opens on a real plot in Khlong San: a **through lot** running between tw
 
 - **Plot** - "Draw your own plot" lets you click out any shape directly on the map (double-click the last point to finish); "Reset to default" brings back the sample site.
 - **Road-facing edges** - for each edge of your plot, mark it **Main** (the primary road, shown in red on the map), **Soi** (a second, usually narrower road behind the plot, shown in orange), or leave both unchecked if that edge just borders a neighbor. This matters because Thai zoning law sets a required setback and a height limit *per road*, each based on that road's own width - a wide road lets you build closer to the edge and taller than a narrow one does.
-- **Road width** - type each road's width in meters. Every rule that depends on road width (setbacks, the sloped height limit, the high-rise frontage test) recalculates instantly. The **"Narrow soi (6m)"** button is a one-click shortcut to see how a tight side-street visibly squeezes the buildable envelope down on that side.
+- **Road width** - type each road's width in meters. Every rule that depends on road width (setbacks, the sloped height limit, the high-rise frontage test) recalculates instantly.
 - **Building type** - Residential (condo) or Office. This isn't just a label: it changes how much open space you must leave (30% of the plot for residential, 10% for office) and how parking is counted (one space per unit vs. one space per 60 sqm of floor area).
 - **Assumptions (editable)** - four design choices that aren't fixed by law, so you can tune them: unit size, floor-to-floor height, parking area per space, and a net-to-gross factor (how much of a floor's gross area ends up as sellable/usable space). Wherever an actual legal minimum exists (like minimum floor-to-floor height), it's shown right next to the input for comparison - the tool never hides a cited number behind an assumption.
 - **Design A / Design B** - two different ways of massing out the same buildable envelope:
@@ -47,7 +47,7 @@ The colored extruded shape is the buildable envelope for whichever design is sel
 ## Worth knowing before you trust a number
 
 - The default plot's exact position is traced from a satellite screenshot, not a surveyed legal boundary - draw your own plot if you need a specific real parcel.
-- The soi's 10m width is an unverified placeholder (flagged in the tool itself) pending a real measurement - everything on that side of the envelope will shift once it's confirmed.
+- The soi's 4m width was measured via Google Maps, building-line to building-line - edit it directly if you have a more precise figure.
 - Four inputs (unit size, floor-to-floor height, parking area/space, net-to-gross factor) are editable design assumptions, not cited law - change them freely to explore "what if."
 
 See `docs/decisions.md` for the full research trail behind every cited figure, and `PROGRESS.md` for a running log of what's been built and verified.

@@ -739,8 +739,6 @@ function App() {
     setSecondaryRoadRowWidthM(SITE.soiRowWidthM);
   };
 
-  const applyNarrowSoiPreset = () => setSecondaryRoadRowWidthM(6);
-
   // Each edge can front the main road, the secondary road (soi), or neither
   // (neighbor) - never both at once, so selecting one clears the other.
   const toggleMainRoadEdge = (index: number) => {
@@ -929,19 +927,10 @@ function App() {
                   }
                 />
                 <span>m soi (ROW)</span>
-                <button className="preset-button" onClick={applyNarrowSoiPreset}>
-                  Narrow soi (6m)
-                </button>
               </div>
-              <Aside summary="Not yet field-verified - a placeholder. How to verify it →">
-                An OSM lookup was attempted and did not return a confirmed width in time for this soi - most
-                small Bangkok sois aren't tagged with a width in OSM. "Narrow soi" snaps it to 6 m (a common
-                legal minimum) so the stepped envelope is immediately visible, but this field is a real,
-                editable input, not a computed result. To verify the real width: measure it on site, measure
-                building-line to building-line on Satellite view (same method used for the 77.7 m main-road
-                figure above), or check Bangkok's Department of City Planning / the local district office for
-                an official ROW record. Type the real number in once you have it - it re-runs every
-                width-dependent rule immediately, same as the main road field.
+              <Aside summary="Soi Krung Thonburi 6 - why this number?">
+                Measured on Google Maps, building-line to building-line. Changing it re-runs every
+                width-dependent rule immediately.
               </Aside>
             </>
           )}

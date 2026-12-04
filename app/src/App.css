@@ -451,24 +451,6 @@ body,
   margin-bottom: 4px;
 }
 
-.preset-button {
-  background: var(--warn-container);
-  color: var(--warn);
-  border: none;
-  border-radius: 20px;
-  padding: 7px 12px;
-  font-size: 11.5px;
-  font-weight: 500;
-  font-family: var(--font);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: filter 0.12s ease;
-}
-
-.preset-button:hover {
-  filter: brightness(0.96);
-}
-
 .road-width-row input[type='number'] {
   width: 90px;
 }

@@ -143,10 +143,7 @@ export const SITE = {
   // along the same road. See docs/decisions.md for both measurements and why
   // the gap between them doesn't change any rule outcome on this site.
   roadRowWidthM: 77.7,
-  // Soi Krung Thonburi 6 width - NOT independently verified (OSM lookup
-  // attempted, did not return a confirmed figure in time). Provisional
-  // judgment call: 10m, chosen as a legally-meaningful round figure (the
-  // Bylaw ข้อ 50 / MR33 ข้อ 2 "10m" tier boundary), clearly flagged as
-  // unverified pending field confirmation. See docs/decisions.md.
-  soiRowWidthM: 10,
+  // Soi Krung Thonburi 6 - measured via Google Maps, building-line to
+  // building-line.
+  soiRowWidthM: 4,
 } as const;
