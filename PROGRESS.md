@@ -2,6 +2,15 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: full pre-design-phase audit - a real geometry bug and a real crash risk found and fixed, one significant modeling gap flagged for a decision, 73 tests passing
+
+Requested as a ground-up correctness audit of the whole codebase against its own cited legal sources, not just recently-touched areas. See `docs/decisions.md` for full detail on every item below.
+
+- **Fixed**: the through-lot zone split (`slopedHeightBandsMultiRoad`) was skewed toward the soi's zone by one setback-width (a double-subtracted setback term) - the rendered 3D "step" was in the wrong place, though no reported FAR/height/floor/pass-fail number was actually affected. Verified numerically and fixed; the split is now exactly symmetric on the default site.
+- **Fixed**: correcting that split exposed a real crash - a narrower footprint (Design B's recessed tower) could push a `turf.difference` call into throwing an uncaught exception instead of degrading gracefully, blanking the whole page. Added `safeDifference`/`safeIntersect` wrappers around every geometry-boolean call in `slopedEnvelope.ts`, falling back to the same conservative "one undivided band" behavior already used for the null-result case.
+- **Flagged, not fixed - needs a decision before the design phase**: `computeMaxFloorArea()` applies MR33's high-rise/XL-only restrictions (the road-frontage gate, the 10:1 FAR ceiling) to every plot unconditionally, when the law (and this project's own `rules.json` citation) only restricts a building that is itself high-rise or XL - an ordinary low-rise building on a narrow-road plot is unaffected by either clause. Currently the tool would report `0 sqm` buildable on any user-drawn plot with a sub-10m-wide "Main" road, which is not legally correct. Latent on the actual default site (main road is 77.7m), so no number produced so far is wrong because of this - but it's a real gap that should be resolved (or consciously scoped out) before building further on top of the FAR engine.
+- Two smaller, lower-severity notes also logged: the EIA notice's floor-area threshold compares against a gross figure where the source regulation specifies net/usable area (conservative direction, not a compliance risk); and the "draw your own plot" feature has no error boundary around the geometry pipeline, so an unusual hand-drawn shape could still crash the page elsewhere the way the (now-fixed) multi-road split did.
+
 ## Milestone: user guide added, parking-numbers consistency bug found and fixed, 73 tests passing
 
 - **`docs/USER_GUIDE.md`**: a short, plain-language walkthrough for a first-time visitor - what the tool is, what every panel control does, how to read the checklist's ✓/✗/ℹ icons, and a short glossary (FAR, setback, OSR, ROW, high-rise/XL, EIA). Linked from the top of `README.md`.

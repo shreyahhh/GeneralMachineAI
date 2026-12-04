@@ -9,6 +9,37 @@ export interface HeightBand {
 }
 
 /**
+ * turf.difference (via polyclip-ts) can THROW on a degenerate/self-intersecting
+ * input ring - e.g. an inset deep enough relative to a thin footprint's own
+ * remaining depth - rather than returning null the way the rest of this file's
+ * degenerate-result handling expects. Wrapping it here means a hard-to-predict
+ * geometry edge case (a user-drawn plot, an unusual road-edge selection, a
+ * narrow recessed tower) degrades to "treat as one undivided band" instead of
+ * crashing the whole evaluation.
+ */
+function safeDifference(
+  a: Feature<Polygon | MultiPolygon>,
+  b: Feature<Polygon | MultiPolygon>
+): Feature<Polygon | MultiPolygon> | null {
+  try {
+    return (turf.difference(turf.featureCollection([a, b])) as Feature<Polygon | MultiPolygon>) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function safeIntersect(
+  a: Feature<Polygon | MultiPolygon>,
+  b: Feature<Polygon | MultiPolygon>
+): Feature<Polygon | MultiPolygon> | null {
+  try {
+    return (turf.intersect(turf.featureCollection([a, b])) as Feature<Polygon | MultiPolygon>) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Bylaw 2544 ข้อ 49: height at ANY point of the building <= 2x the horizontal
  * distance from that point to the far curb of the nearest public road. This
  * is a SLOPED constraint (the allowed envelope rises as you move away from
@@ -82,8 +113,16 @@ export function slopedHeightBands(
       break;
     }
 
-    const band = turf.difference(turf.featureCollection([outer, inner]));
-    if (band) bands.push({ footprint: band, capHeightM });
+    const band = safeDifference(outer, inner);
+    if (band) {
+      bands.push({ footprint: band, capHeightM });
+    } else {
+      // degenerate subtraction (self-intersecting ring, or turf threw) - stop
+      // stepping further and report what we have as the last band rather than
+      // losing this area from the envelope entirely or crashing.
+      bands.push({ footprint: outer, capHeightM });
+      break;
+    }
     outer = inner;
   }
 
@@ -156,14 +195,24 @@ export function slopedHeightBandsMultiRoad(
           (og) => turf.distance(turf.point(myMid), turf.point(groupMidpoint(og.edgeIndices)), { units: 'kilometers' }) * 1000
         );
       const depthToNearestOtherM = Math.min(...otherDistancesM);
-      const splitExtraM = Math.max(0, depthToNearestOtherM / 2 - g.setbackM);
+      // depthToNearestOtherM is already measured between FOOTPRINT edge
+      // midpoints (post-setback), so half of it is already the correct
+      // distance from this footprint edge to the true midline - no further
+      // setback subtraction here. An earlier version subtracted g.setbackM
+      // again, double-counting it and skewing the split toward the other
+      // road's zone by one setback-width; this didn't change any reported
+      // height/floor/pass-fail number (per-zone caps are computed from
+      // setback+road-width directly, independent of zone area), but it put
+      // the rendered 3D step in the wrong place, contradicting this
+      // function's own "exact for two parallel opposite edges" claim.
+      const splitExtraM = Math.max(0, depthToNearestOtherM / 2);
 
       const setbacks = Array.from({ length: edgeCount }, (_, e) => (g.edgeIndices.includes(e) ? splitExtraM : 0));
       const beyondMyZone = insetPolygonVariable(footprint, setbacks);
 
       if (beyondMyZone && polygonAreaSqm(beyondMyZone) > 0) {
-        zone = turf.difference(turf.featureCollection([remaining, beyondMyZone])) ?? remaining;
-        remaining = (turf.intersect(turf.featureCollection([beyondMyZone, remaining])) as Feature<Polygon>) ?? null;
+        zone = safeDifference(remaining, beyondMyZone) ?? remaining;
+        remaining = (safeIntersect(beyondMyZone, remaining) as Feature<Polygon> | null) ?? null;
       } else {
         remaining = null; // nothing left beyond this group's zone - it claims everything remaining
       }
