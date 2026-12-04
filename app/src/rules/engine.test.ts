@@ -27,11 +27,28 @@ describe('computeMaxFloorArea', () => {
     expect(r.bindingConstraint).toBe('zoning_far');
   });
 
-  it('blocks any high-rise/XL building entirely when the road is under 10m', () => {
+  it('blocks going high-rise/XL when the road is under 10m, but still allows an ordinary low-rise building', () => {
+    // MR33's frontage gate only restricts a building that is ITSELF
+    // high-rise/XL (ข้อ 2's own text names both explicitly) - an ordinary
+    // building on the same narrow-road plot is unaffected. A plot whose full
+    // zoning entitlement (12,000 sqm here) would itself be XL can still
+    // legally build, just capped at just under the XL threshold instead of 0.
     const r = computeMaxFloorArea(2000, { rowWidthM: 8 });
-    expect(r.mr33FrontageCapSqm).toBe(0);
-    expect(r.effectiveMaxFloorAreaSqm).toBe(0);
+    expect(r.mr33FrontageCapSqm).toBe(9999);
+    expect(r.effectiveMaxFloorAreaSqm).toBe(9999);
     expect(r.bindingConstraint).toBe('mr33_frontage_cap');
+  });
+
+  it('ignores road width entirely when the plot is too small to reach the XL threshold anyway', () => {
+    // 1000 sqm x FAR 6 = 6000 sqm, already under the 10,000 sqm XL floor-area
+    // trigger - MR33 (frontage gate, FAR ceiling) never applies here, no
+    // matter how narrow the road is, since the building can't be XL by floor
+    // area and MR33 only restricts high-rise/XL buildings in the first place.
+    const r = computeMaxFloorArea(1000, { rowWidthM: 5 });
+    expect(r.zoningMaxFloorAreaSqm).toBe(6000);
+    expect(r.mr33FrontageCapSqm).toBeNull();
+    expect(r.effectiveMaxFloorAreaSqm).toBe(6000);
+    expect(r.bindingConstraint).toBe('zoning_far');
   });
 
   it('caps at 30,000 sqm when the road is 10-18m and zoning would allow more', () => {

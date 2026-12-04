@@ -25,10 +25,50 @@ export function computeMaxFloorArea(plotAreaSqm: number, road: RoadFrontage): Fa
   const zoningMaxFloorAreaSqm = plotAreaSqm * ZONE_Y8.farMax;
   const mr33FarCeilingSqm = plotAreaSqm * MR33.farCeiling;
 
+  // MR33's frontage gate (ข้อ 2) and 10:1 FAR ceiling (ข้อ 5) both apply ONLY
+  // to a building that is itself high-rise or XL (the clause text names both
+  // explicitly - see docs/rules.json's road_frontage_gate_for_high_rise_and_xl).
+  // An earlier version applied these unconditionally to every plot, so a
+  // narrow-road plot came back with effectiveMaxFloorAreaSqm: 0 - reporting
+  // that NOTHING can be built, when the law only bars going high-rise/XL
+  // there; an ordinary low-rise building is still fully legal under plain
+  // zoning FAR. If the plot's full zoning entitlement doesn't even reach the
+  // XL floor-area threshold, a low-rise design can use all of it - MR33 never
+  // triggers, frontage width is irrelevant.
+  //
+  // Height-based high-rise status (>=23m) isn't resolvable here - footprint,
+  // floor count, and height are all decided downstream of this function, and
+  // would depend circularly on what this function returns. Floor area alone
+  // is used as the classification proxy (same simplification the rest of the
+  // pipeline already relies on via isHighRiseOrXlByFloorArea in scenario.ts):
+  // XL triggers on floor area alone, independent of height, so a project
+  // whose full zoning entitlement already clears that threshold is
+  // unavoidably XL regardless of what height it ends up at. This is accepted
+  // as a documented scoping boundary, not resolved further: a plot that stays
+  // under the XL floor-area threshold but is still forced past 23m by a small
+  // footprint would not have its frontage re-checked for the height-only
+  // high-rise case. Realistic for the large majority of real developments
+  // (which build well past 10,000 sqm once a plot is big enough to matter),
+  // not airtight for every conceivable plot/footprint combination.
+  if (zoningMaxFloorAreaSqm < MR33.xlSingleOrTotalFloorAreaSqm) {
+    return {
+      zoningMaxFloorAreaSqm,
+      mr33FrontageCapSqm: null,
+      mr33FarCeilingSqm,
+      effectiveMaxFloorAreaSqm: zoningMaxFloorAreaSqm,
+      bindingConstraint: 'zoning_far',
+    };
+  }
+
   let mr33FrontageCapSqm: number | null = null;
   if (road.rowWidthM < MR33.frontage.largeBuilding.minRoadRowM) {
     if (road.rowWidthM < MR33.frontage.smallBuilding.minRoadRowM) {
-      mr33FrontageCapSqm = 0; // no high-rise/XL building allowed at all on this frontage
+      // No road here qualifies this plot for a high-rise/XL building at all -
+      // but the project can still legally build an ordinary one, by choosing
+      // to stay just under the XL floor-area threshold rather than using its
+      // full (would-be-XL) zoning entitlement. That voluntary cap, not zero,
+      // is the real legal ceiling on this frontage.
+      mr33FrontageCapSqm = MR33.xlSingleOrTotalFloorAreaSqm - 1;
     } else {
       mr33FrontageCapSqm = MR33.frontage.smallBuilding.maxTotalFloorAreaSqm;
     }
