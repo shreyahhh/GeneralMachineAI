@@ -189,6 +189,17 @@ export function evaluatePodiumTowerScenario(
   const estimatedUnits = isResidential
     ? estimateResidentialUnits(actualUpperFloorAreaSqm, netToGrossFactor, unitAreaSqm)
     : null;
+  // requiredSpaces above was sized from the pre-height-cap upperFloorAreaSqm
+  // budget (far.effectiveMaxFloorAreaSqm minus parking), before the ข้อ 49
+  // self-capping step below could shrink towerFloors - re-derive it from the
+  // tower's FINAL realized floor area so "N required" matches "~M estimated
+  // units" (podiumFloors/providedParkingSpaces are left as sized; already
+  // demonstrably sufficient capacity against this smaller final figure).
+  requiredSpaces = isResidential
+    ? parkingSpacesRequired(
+        Array.from({ length: estimatedUnits ?? 0 }, () => ({ areaSqm: unitAreaSqm }))
+      )
+    : officeParkingSpacesRequired(actualUpperFloorAreaSqm);
   const classification = classifyBuilding(totalHeightM, totalFloorAreaSqm, podiumFootprintAreaSqm);
   const eia = { required: isResidential ? eiaRequired(estimatedUnits!, actualUpperFloorAreaSqm) : null };
   // Checked at the podium's own setbacks - the ground-level perimeter a fire

@@ -2,6 +2,11 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: user guide added, parking-numbers consistency bug found and fixed, 73 tests passing
+
+- **`docs/USER_GUIDE.md`**: a short, plain-language walkthrough for a first-time visitor - what the tool is, what every panel control does, how to read the checklist's ✓/✗/ℹ icons, and a short glossary (FAR, setback, OSR, ROW, high-rise/XL, EIA). Linked from the top of `README.md`.
+- **Real bug found and fixed in both designs**: the parking checklist's "required" figure didn't match the "estimated units" figure next to it - both were computed from a stale mid-loop floor-area estimate rather than the final, displayed one (Design A showed "93 required for ~108 estimated units"; Design B showed "106 required" against what was really only 55 units once the ข้อ 49 height cap had shrunk the tower). Fixed by re-deriving `requiredSpaces` from the final realized floor area in both `scenario.ts` and `scenarioB.ts`. Neither design's pass/fail outcome changed - both already passed, and still do, now against the accurate number. See `docs/decisions.md` for the full before/after figures.
+
 ## Status as of this checkpoint
 
 **Live and working:** https://shreyahhh.github.io/GeneralMachineAI/ (verified in a real browser, 0 console errors, both designs render and compute correctly, re-verified against the live deployed site - not just local builds). 73 tests passing, CI runs them on every push before deploying.

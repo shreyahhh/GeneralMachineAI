@@ -272,11 +272,25 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
     parkingFloors = footprintAreaSqm > 0 ? Math.ceil(neededParkingAreaSqm / footprintAreaSqm) : 0;
     upperFloors = Math.max(0, floors - parkingFloors);
   }
+  // requiredSpaces above is one pass stale (computed from upperFloors BEFORE
+  // this loop's last update), so it doesn't match the final upperFloorAreaSqm/
+  // estimatedUnits reported below - re-derive it once more from the final
+  // upperFloors so "N required" always matches "~M estimated units" on screen.
+  // parkingFloors/providedParkingSpaces are left as sized (always >= this
+  // final figure in practice; already demonstrably sufficient capacity).
+  const upperFloorAreaSqm = upperFloors * footprintAreaSqm;
+  requiredSpaces = isResidential
+    ? parkingSpacesRequired(
+        Array.from(
+          { length: estimateResidentialUnits(upperFloorAreaSqm, netToGrossFactor, unitAreaSqm) },
+          () => ({ areaSqm: unitAreaSqm })
+        )
+      )
+    : officeParkingSpacesRequired(upperFloorAreaSqm);
   const providedParkingSpaces = footprintAreaSqm > 0
     ? Math.floor((parkingFloors * footprintAreaSqm) / parkingAreaPerSpaceSqm)
     : 0;
   const parkingPass = providedParkingSpaces >= requiredSpaces;
-  const upperFloorAreaSqm = upperFloors * footprintAreaSqm;
 
   const zoningOsr = computeZoningOsr(totalFloorAreaSqm);
   const highRiseOsr = computeHighRiseOpenSpace(plotAreaSqm, isResidential, classification.isHighRiseOrXl);

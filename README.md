@@ -4,6 +4,8 @@ A browser tool that answers "what can I build here?" for a real estate plot in B
 
 **Live:** https://shreyahhh.github.io/GeneralMachineAI/
 
+**First time here?** See `docs/USER_GUIDE.md` for a plain-language walkthrough of the map, the inputs, and what the checklist icons mean.
+
 ## What this is
 
 Built for General Machines / Silicon Bricks' Founding Team Engineer assignment: a one-zone-done-properly feasibility tool for Bangkok's Y.8 ("brown", high-density residential) zoning, sited on Krung Thon Buri Road, Khlong San.
