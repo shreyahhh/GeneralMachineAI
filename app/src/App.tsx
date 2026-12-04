@@ -457,224 +457,240 @@ function App() {
     <div className="app-root">
       <div ref={mapContainerRef} className="map-container" />
       <div className="panel">
-        <h1>Krung Thon Buri Road — Y.8 feasibility</h1>
-        <p className="subtitle">
-          Zone Y.8 (brown) · plot {plotAreaSqm.toFixed(0)} sqm · main road {roadRowWidthM} m
-          {secondaryRoadFacingEdgeIndices.length > 0 ? ` · soi ${secondaryRoadRowWidthM} m` : ''}
-        </p>
-        <Aside summary="New here? What this tool does">
-          Draw or pick a plot, mark which edges face a road, and see what you're legally allowed to build -
-          floor area, height, parking, open space - with two example designs that fit those limits. Every
-          rule is cited; every design choice is labeled. See docs/USER_GUIDE.md for a full walkthrough.
-        </Aside>
-
-        <h2>Plot</h2>
-        <div className="design-toggle">
-          <button className={isDrawing ? 'active' : ''} onClick={startDrawingPlot} disabled={isDrawing}>
-            {isDrawing ? 'Click map to draw…' : isUserPlot ? 'Redraw plot' : 'Draw your own plot'}
-          </button>
-          <button onClick={resetToSamplePlot} disabled={!isUserPlot && !isDrawing}>
-            Reset to default
-          </button>
-        </div>
-        {isDrawing && (
-          <p className="note">
-            Click to place each corner, double-click (or press Enter) on the last one to finish. After
-            finishing, drag any corner to reshape it - the envelope updates live.
+        <div className="panel-header">
+          <h1>Krung Thon Buri Road</h1>
+          <p className="subtitle-badge">Zone Y.8 feasibility</p>
+          <p className="subtitle">
+            Plot {plotAreaSqm.toFixed(0)} sqm · main road {roadRowWidthM} m
+            {secondaryRoadFacingEdgeIndices.length > 0 ? ` · soi ${secondaryRoadRowWidthM} m` : ''}
           </p>
-        )}
-
-        <h2>Road-facing edges</h2>
-        <p className="note" style={{ marginTop: 0 }}>
-          Mark which edges face a road - Main (red) or Soi (orange). Each road gets its own setback and
-          height limit.
-        </p>
-        <ul className="edge-list">
-          {edges.map((e) => (
-            <li key={e.index}>
-              <label className="edge-option">
-                <input
-                  type="checkbox"
-                  checked={roadFacingEdgeIndices.includes(e.index)}
-                  onChange={() => toggleMainRoadEdge(e.index)}
-                />
-                Main
-              </label>
-              <label className="edge-option">
-                <input
-                  type="checkbox"
-                  checked={secondaryRoadFacingEdgeIndices.includes(e.index)}
-                  onChange={() => toggleSecondaryRoadEdge(e.index)}
-                />
-                Soi
-              </label>
-              <span className="edge-label">
-                Edge {e.index + 1} · {e.lengthM.toFixed(1)} m
-              </span>
-            </li>
-          ))}
-        </ul>
-
-        <h2>Road width</h2>
-        <div className="road-width-row">
-          <input
-            type="number"
-            min={0}
-            step={0.1}
-            value={roadRowWidthM}
-            onChange={(ev) => setRoadRowWidthM(ev.target.value === '' ? roadRowWidthM : Math.max(0, Number(ev.target.value) || 0))}
-          />
-          <span>m main road (ROW)</span>
-        </div>
-        <Aside summary="Measured from satellite imagery (±3 m) - why this number?">
-          A different methodology than an earlier 73.37 m reading taken elsewhere on the same road (see{' '}
-          docs/decisions.md). Changing it re-runs every width-dependent rule immediately.
-        </Aside>
-        {secondaryRoadFacingEdgeIndices.length > 0 && (
-          <>
-            <div className="road-width-row" style={{ marginTop: 10 }}>
-              <input
-                type="number"
-                min={0}
-                step={0.1}
-                value={secondaryRoadRowWidthM}
-                onChange={(ev) =>
-                  setSecondaryRoadRowWidthM(
-                    ev.target.value === '' ? secondaryRoadRowWidthM : Math.max(0, Number(ev.target.value) || 0)
-                  )
-                }
-              />
-              <span>m soi (ROW)</span>
-              <button className="preset-button" onClick={applyNarrowSoiPreset}>
-                Narrow soi (6m)
-              </button>
-            </div>
-            <Aside summary="Not yet field-verified - a placeholder">
-              An OSM lookup was attempted and did not return a confirmed width in time. "Narrow soi" snaps it
-              to 6 m so the stepped envelope is immediately visible.
-            </Aside>
-          </>
-        )}
-
-        <h2>Building type</h2>
-        <div className="design-toggle">
-          <button
-            className={buildingType === 'residential' ? 'active' : ''}
-            onClick={() => setBuildingType('residential')}
-          >
-            Residential (condo)
-          </button>
-          <button className={buildingType === 'office' ? 'active' : ''} onClick={() => setBuildingType('office')}>
-            Office
-          </button>
+          <Aside summary="New here? What this tool does">
+            Draw or pick a plot, mark which edges face a road, and see what you're legally allowed to build -
+            floor area, height, parking, open space - with two example designs that fit those limits. Every
+            rule is cited; every design choice is labeled. See docs/USER_GUIDE.md for a full walkthrough.
+          </Aside>
         </div>
 
-        <h2>Assumptions (editable)</h2>
-        <p className="note" style={{ marginTop: 0 }}>
-          Design choices, not legal minimums - change these freely.
-        </p>
-        <div className="assumption-row">
-          <label>Unit size</label>
-          <input
-            type="number"
-            min={ASSUMPTION_BOUNDS.unitAreaSqm.min}
-            max={ASSUMPTION_BOUNDS.unitAreaSqm.max}
-            step={1}
-            value={assumptions.unitAreaSqm}
-            onChange={(ev) => updateAssumption('unitAreaSqm', ev.target.value)}
-            onBlur={clampAssumptionOnBlur('unitAreaSqm')}
-          />
-          <span>sqm</span>
-        </div>
-        <div className="assumption-row">
-          <label>Floor-to-floor</label>
-          <input
-            type="number"
-            min={ASSUMPTION_BOUNDS.floorToFloorM.min}
-            max={ASSUMPTION_BOUNDS.floorToFloorM.max}
-            step={0.1}
-            value={assumptions.floorToFloorM}
-            onChange={(ev) => updateAssumption('floorToFloorM', ev.target.value)}
-            onBlur={clampAssumptionOnBlur('floorToFloorM')}
-          />
-          <span>m</span>
-        </div>
-        <p className="note" style={{ marginTop: 0 }}>
-          Legal minimum: {buildingType === 'residential' ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM}m for {buildingType}.
-          {assumptions.floorToFloorM <
-          (buildingType === 'residential' ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM)
-            ? ' Current value is BELOW this legal minimum.'
-            : ''}
-        </p>
-        <div className="assumption-row">
-          <label>Parking area/space</label>
-          <input
-            type="number"
-            min={ASSUMPTION_BOUNDS.parkingAreaPerSpaceSqm.min}
-            max={ASSUMPTION_BOUNDS.parkingAreaPerSpaceSqm.max}
-            step={1}
-            value={assumptions.parkingAreaPerSpaceSqm}
-            onChange={(ev) => updateAssumption('parkingAreaPerSpaceSqm', ev.target.value)}
-            onBlur={clampAssumptionOnBlur('parkingAreaPerSpaceSqm')}
-          />
-          <span>sqm</span>
-        </div>
-        <div className="assumption-row">
-          <label>Net-to-gross</label>
-          <input
-            type="number"
-            min={ASSUMPTION_BOUNDS.netToGrossFactor.min}
-            max={ASSUMPTION_BOUNDS.netToGrossFactor.max}
-            step={0.01}
-            value={assumptions.netToGrossFactor}
-            onChange={(ev) => updateAssumption('netToGrossFactor', ev.target.value)}
-            onBlur={clampAssumptionOnBlur('netToGrossFactor')}
-          />
-          <span>(unit count only)</span>
-        </div>
-        {estimatedUnits !== null && (
-          <p className="note" style={{ marginTop: 6 }}>
-            → ~{estimatedUnits} estimated units at these settings. Unit size and net-to-gross affect this
-            line (and the parking/EIA checks below it) only - not the footprint, floors, or height.
+        <section className="section">
+          <h2>Plot</h2>
+          <div className="design-toggle">
+            <button className={isDrawing ? 'active' : ''} onClick={startDrawingPlot} disabled={isDrawing}>
+              {isDrawing ? 'Click map to draw…' : isUserPlot ? 'Redraw plot' : 'Draw your own plot'}
+            </button>
+            <button onClick={resetToSamplePlot} disabled={!isUserPlot && !isDrawing}>
+              Reset to default
+            </button>
+          </div>
+          {isDrawing && (
+            <p className="note">
+              Click to place each corner, double-click (or press Enter) on the last one to finish. After
+              finishing, drag any corner to reshape it - the envelope updates live.
+            </p>
+          )}
+        </section>
+
+        <section className="section">
+          <h2>Roads</h2>
+          <p className="note" style={{ marginTop: 0 }}>
+            Mark which edges face a road - Main (red) or Soi (orange). Each road gets its own setback and
+            height limit.
           </p>
-        )}
-
-        <h2>Design</h2>
-        <div className="design-toggle">
-          <button className={design === 'A' ? 'active' : ''} onClick={() => setDesign('A')}>
-            Design A — full-footprint tower
-          </button>
-          <button className={design === 'B' ? 'active' : ''} onClick={() => setDesign('B')}>
-            Design B — podium + recessed tower
-          </button>
-        </div>
-
-        <div className="stats">
-          {stats.map((s, i) => (
-            <div className="stat" key={i}>
-              <span className="stat-label">{s.label}</span>
-              <span className="stat-value">{s.value}</span>
-            </div>
-          ))}
-        </div>
-
-        <h2>Pass / fail checklist</h2>
-        <ul className="checklist">
-          {checklist.map((item, i) => {
-            const isNotice = item.kind === 'notice';
-            return (
-              <li key={i} className={isNotice ? 'notice' : item.pass ? 'pass' : 'fail'}>
-                <span className="icon">{isNotice ? 'ℹ' : item.pass ? '✓' : '✗'}</span>
-                <div>
-                  <div className="label">{item.label}</div>
-                  <div className="detail">{item.detail}</div>
-                </div>
+          <ul className="edge-list">
+            {edges.map((e) => (
+              <li key={e.index}>
+                <label className="edge-option">
+                  <input
+                    type="checkbox"
+                    checked={roadFacingEdgeIndices.includes(e.index)}
+                    onChange={() => toggleMainRoadEdge(e.index)}
+                  />
+                  Main
+                </label>
+                <label className="edge-option">
+                  <input
+                    type="checkbox"
+                    checked={secondaryRoadFacingEdgeIndices.includes(e.index)}
+                    onChange={() => toggleSecondaryRoadEdge(e.index)}
+                  />
+                  Soi
+                </label>
+                <span className="edge-label">
+                  Edge {e.index + 1} · {e.lengthM.toFixed(1)} m
+                </span>
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
 
-        <p className="note">
+          <div className="subsection-divider" />
+
+          <div className="road-width-row">
+            <input
+              type="number"
+              min={0}
+              step={0.1}
+              value={roadRowWidthM}
+              onChange={(ev) => setRoadRowWidthM(ev.target.value === '' ? roadRowWidthM : Math.max(0, Number(ev.target.value) || 0))}
+            />
+            <span>m main road (ROW)</span>
+          </div>
+          <Aside summary="Measured from satellite imagery (±3 m) - why this number?">
+            A different methodology than an earlier 73.37 m reading taken elsewhere on the same road (see{' '}
+            docs/decisions.md). Changing it re-runs every width-dependent rule immediately.
+          </Aside>
+          {secondaryRoadFacingEdgeIndices.length > 0 && (
+            <>
+              <div className="road-width-row" style={{ marginTop: 10 }}>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.1}
+                  value={secondaryRoadRowWidthM}
+                  onChange={(ev) =>
+                    setSecondaryRoadRowWidthM(
+                      ev.target.value === '' ? secondaryRoadRowWidthM : Math.max(0, Number(ev.target.value) || 0)
+                    )
+                  }
+                />
+                <span>m soi (ROW)</span>
+                <button className="preset-button" onClick={applyNarrowSoiPreset}>
+                  Narrow soi (6m)
+                </button>
+              </div>
+              <Aside summary="Not yet field-verified - a placeholder">
+                An OSM lookup was attempted and did not return a confirmed width in time. "Narrow soi" snaps
+                it to 6 m so the stepped envelope is immediately visible.
+              </Aside>
+            </>
+          )}
+        </section>
+
+        <section className="section">
+          <h2>Building type</h2>
+          <div className="design-toggle">
+            <button
+              className={buildingType === 'residential' ? 'active' : ''}
+              onClick={() => setBuildingType('residential')}
+            >
+              Residential (condo)
+            </button>
+            <button className={buildingType === 'office' ? 'active' : ''} onClick={() => setBuildingType('office')}>
+              Office
+            </button>
+          </div>
+        </section>
+
+        <section className="section">
+          <h2>Assumptions (editable)</h2>
+          <p className="note" style={{ marginTop: 0 }}>
+            Design choices, not legal minimums - change these freely.
+          </p>
+          <div className="assumption-row">
+            <label>Unit size</label>
+            <input
+              type="number"
+              min={ASSUMPTION_BOUNDS.unitAreaSqm.min}
+              max={ASSUMPTION_BOUNDS.unitAreaSqm.max}
+              step={1}
+              value={assumptions.unitAreaSqm}
+              onChange={(ev) => updateAssumption('unitAreaSqm', ev.target.value)}
+              onBlur={clampAssumptionOnBlur('unitAreaSqm')}
+            />
+            <span>sqm</span>
+          </div>
+          <div className="assumption-row">
+            <label>Floor-to-floor</label>
+            <input
+              type="number"
+              min={ASSUMPTION_BOUNDS.floorToFloorM.min}
+              max={ASSUMPTION_BOUNDS.floorToFloorM.max}
+              step={0.1}
+              value={assumptions.floorToFloorM}
+              onChange={(ev) => updateAssumption('floorToFloorM', ev.target.value)}
+              onBlur={clampAssumptionOnBlur('floorToFloorM')}
+            />
+            <span>m</span>
+          </div>
+          <p className="note" style={{ marginTop: 0 }}>
+            Legal minimum: {buildingType === 'residential' ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM}m for {buildingType}.
+            {assumptions.floorToFloorM <
+            (buildingType === 'residential' ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM)
+              ? ' Current value is BELOW this legal minimum.'
+              : ''}
+          </p>
+          <div className="assumption-row">
+            <label>Parking area/space</label>
+            <input
+              type="number"
+              min={ASSUMPTION_BOUNDS.parkingAreaPerSpaceSqm.min}
+              max={ASSUMPTION_BOUNDS.parkingAreaPerSpaceSqm.max}
+              step={1}
+              value={assumptions.parkingAreaPerSpaceSqm}
+              onChange={(ev) => updateAssumption('parkingAreaPerSpaceSqm', ev.target.value)}
+              onBlur={clampAssumptionOnBlur('parkingAreaPerSpaceSqm')}
+            />
+            <span>sqm</span>
+          </div>
+          <div className="assumption-row">
+            <label>Net-to-gross</label>
+            <input
+              type="number"
+              min={ASSUMPTION_BOUNDS.netToGrossFactor.min}
+              max={ASSUMPTION_BOUNDS.netToGrossFactor.max}
+              step={0.01}
+              value={assumptions.netToGrossFactor}
+              onChange={(ev) => updateAssumption('netToGrossFactor', ev.target.value)}
+              onBlur={clampAssumptionOnBlur('netToGrossFactor')}
+            />
+            <span>(unit count only)</span>
+          </div>
+          {estimatedUnits !== null && (
+            <p className="note note-callout" style={{ marginTop: 10 }}>
+              → ~{estimatedUnits} estimated units at these settings. Unit size and net-to-gross affect this
+              line (and the parking/EIA checks below it) only - not the footprint, floors, or height.
+            </p>
+          )}
+        </section>
+
+        <section className="section">
+          <h2>Design</h2>
+          <div className="design-toggle">
+            <button className={design === 'A' ? 'active' : ''} onClick={() => setDesign('A')}>
+              Design A — full-footprint tower
+            </button>
+            <button className={design === 'B' ? 'active' : ''} onClick={() => setDesign('B')}>
+              Design B — podium + recessed tower
+            </button>
+          </div>
+
+          <div className="stats">
+            {stats.map((s, i) => (
+              <div className="stat" key={i}>
+                <span className="stat-label">{s.label}</span>
+                <span className="stat-value">{s.value}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="section">
+          <h2>Pass / fail checklist</h2>
+          <ul className="checklist">
+            {checklist.map((item, i) => {
+              const isNotice = item.kind === 'notice';
+              return (
+                <li key={i} className={isNotice ? 'notice' : item.pass ? 'pass' : 'fail'}>
+                  <span className="icon">{isNotice ? 'ℹ' : item.pass ? '✓' : '✗'}</span>
+                  <div>
+                    <div className="label">{item.label}</div>
+                    <div className="detail">{item.detail}</div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <p className="note panel-footer">
           {isUserPlot
             ? 'Custom plot you drew - every figure above is recomputed live from its real shape.'
             : 'Default site positioned from a satellite screenshot, not a surveyed parcel - draw your own above to replace it.'}

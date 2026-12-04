@@ -92,13 +92,22 @@ export function evaluatePodiumTowerScenario(
   // for designs "that fit", so both designs are sized to actually pass this,
   // not just to look bigger for parking at the cost of a checklist failure.
   const bylawOsr = computeBylawOpenSpace(plotAreaSqm, isResidential);
-  const requiredOpenSpaceSqm = worstCaseOpenSpace([
+  // Estimate for SIZING the podium only - the real total floor area isn't
+  // known yet (it depends on the podium/tower split this estimate itself
+  // feeds into), so this conservatively uses the full FAR ceiling as a stand-
+  // in. Re-derived below against the design's actual realized floor area for
+  // REPORTING, same two-stage pattern scenario.ts (Design A) already uses -
+  // reporting this estimate directly (as an earlier version did) meant the
+  // open-space checklist line never reacted to building type, floor-to-floor,
+  // or anything else that changes the real floor area, since the FAR ceiling
+  // itself doesn't depend on any of those.
+  const requiredOpenSpaceSqmForSizing = worstCaseOpenSpace([
     computeZoningOsr(far.effectiveMaxFloorAreaSqm),
     bylawOsr,
     computeHighRiseOpenSpace(plotAreaSqm, isResidential, true),
   ]).requiredOpenSpaceSqm;
 
-  const targetPodiumFootprintAreaSqm = Math.max(0, plotAreaSqm - requiredOpenSpaceSqm) * 0.98;
+  const targetPodiumFootprintAreaSqm = Math.max(0, plotAreaSqm - requiredOpenSpaceSqmForSizing) * 0.98;
   if (podiumFootprint && podiumFootprintAreaSqm > targetPodiumFootprintAreaSqm) {
     podiumFootprint = shrinkToArea(podiumFootprint, targetPodiumFootprintAreaSqm);
     podiumFootprintAreaSqm = podiumFootprint ? polygonAreaSqm(podiumFootprint) : 0;
@@ -231,6 +240,17 @@ export function evaluatePodiumTowerScenario(
   // doesn't narrow the at-grade encircling lane.
   const fireLanePass = fireTruckAccessSatisfied(setbacksByEdge, classification.isHighRiseOrXl);
 
+  // Re-derive the open-space requirement from the FINAL realized floor area
+  // and classification (not the sizing-stage estimate above) - same reason
+  // parking's requiredSpaces gets re-derived after height-capping elsewhere
+  // in this file: the number shown must react to what the design actually
+  // ended up being, not a fixed upper bound unrelated to it.
+  const requiredOpenSpaceSqm = worstCaseOpenSpace([
+    computeZoningOsr(totalFloorAreaSqm),
+    bylawOsr,
+    computeHighRiseOpenSpace(plotAreaSqm, isResidential, classification.isHighRiseOrXl),
+  ]).requiredOpenSpaceSqm;
+
   const openSpacePass = providedOpenSpaceAtGradeSqm >= requiredOpenSpaceSqm;
   const parkingPass = providedParkingSpaces >= requiredSpaces;
   const openSpacePercent = isResidential
@@ -245,7 +265,7 @@ export function evaluatePodiumTowerScenario(
       detail: 'zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5 - parking floor area netted out of the budget here',
     },
     {
-      label: `Open space at grade: ${providedOpenSpaceAtGradeSqm.toFixed(0)} / ${requiredOpenSpaceSqm.toFixed(0)} sqm required (${openSpacePercent})`,
+      label: `Open space at grade: ${providedOpenSpaceAtGradeSqm.toFixed(0)} / ${requiredOpenSpaceSqm.toFixed(0)} sqm required (worst of 3 checks, ${openSpacePercent})`,
       pass: openSpacePass,
       detail: 'zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52; mr33_2535 ข้อ 6 - the bigger podium footprint costs ground-level open space vs. Design A',
     },

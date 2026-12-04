@@ -2,6 +2,15 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: visual redesign + a real "building type not synced" bug fixed, 83 tests passing
+
+Triggered by direct follow-up feedback: "building type and design are still not properly synced" and "the overall look and feel... is still the same... Krung Thon Buri Road — Y.8 feasibility - this is not even readable properly."
+
+- **Fixed: Design B's open-space requirement was frozen regardless of building type.** It was computed once, early, from the fixed zoning FAR ceiling (for sizing the podium) and that same estimate was wrongly reported as the final checklist value - the FAR ceiling doesn't depend on building type, so switching Residential/Office never moved this one number while its label text changed underneath it. Design A never had this bug. Fixed Design B to re-derive the requirement from its actual final floor area, same as Design A already did. Checked all 4 design×building-type combinations afterward - everything reacts correctly now.
+- **Fixed: the page title was unreadable** - a leftover, never-cleaned-up default Vite scaffold stylesheet (`src/index.css`, a light-mode marketing-template leftover with centered layouts and `#social` button styles that don't exist in this app) was overriding `<h1>` to near-black text on the panel's near-black background. Confirmed via computed styles (`rgb(8,6,13)` on `rgba(20,24,28,0.92)`), deleted the whole unused file after confirming nothing else in the app referenced it.
+- **Visual refresh**: rewrote `App.css` on a proper design-token system, gave the title real visual weight plus a small accent badge, grouped every section into bordered cards instead of a flat list, merged the two road-related sections into one "Roads" section, added hover/focus states throughout, and gave the stat cards and the "estimated units" callout a distinct tinted background instead of plain text.
+- 83 tests passing, verified live across both designs and both building types with 0 console errors.
+
 ## Milestone: UI/UX pass - two real engine bugs found from live feedback and fixed, panel decluttered, 82 tests passing
 
 Triggered by direct feedback ahead of a client-facing demo: a crowded road-width note, suspicion that "Floors" doesn't react to the parking-area assumption, unit size/net-to-gross appearing to do nothing, and floor-to-floor "kept increasing... went back to 0 and got stuck." Every complaint was reproduced live against the running app before any fix.

@@ -53,6 +53,25 @@ describe('evaluatePodiumTowerScenario (Design B - podium + tower)', () => {
   });
 });
 
+describe('evaluatePodiumTowerScenario - open space reacts to building type', () => {
+  it('the required open-space figure changes with building type, not just its label', () => {
+    // Regression: requiredOpenSpaceSqm used to be computed once, early, from
+    // the fixed FAR ceiling (far.effectiveMaxFloorAreaSqm) for sizing the
+    // podium, and that SAME sizing-stage estimate was then reported as the
+    // final checklist value - which never changes with building type (the
+    // FAR ceiling doesn't depend on it), so switching Residential <-> Office
+    // left this number frozen while its label text changed underneath it.
+    // Reported live as "building type and design are still not properly
+    // synced." Re-derived from the design's actual realized floor area.
+    const residential = evaluatePodiumTowerScenario({ ...DEFAULT_SCENARIO_INPUT, buildingType: 'residential' });
+    const office = evaluatePodiumTowerScenario({ ...DEFAULT_SCENARIO_INPUT, buildingType: 'office' });
+    expect(office.openSpace.requiredSqm).not.toBeCloseTo(residential.openSpace.requiredSqm, 0);
+    const officeItem = office.checklist.find((c) => c.label.startsWith('Open space'))!;
+    expect(officeItem.label).toContain(`${office.openSpace.requiredSqm.toFixed(0)} sqm required`);
+    expect(officeItem.label).toContain('worst of 3 checks');
+  });
+});
+
 describe('evaluatePodiumTowerScenario - same extreme-assumption regressions as Design A', () => {
   it('never self-caps podium or tower below 1 floor, even when floor-to-floor is far too tall to fit', () => {
     const extreme = evaluatePodiumTowerScenario({
