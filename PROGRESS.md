@@ -2,6 +2,10 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: branded favicon, image resources organized
+
+Replaced the leftover default Vite-scaffold favicon/icons (confirmed unused) with the user-supplied skyline logo, added `app/public/images/` as a dedicated folder for static image assets. `tsc -b` and production build clean, 86 tests passing (unchanged), 0 console errors.
+
 ## Milestone: soi width is now a real, field-verified number (4m)
 
 Soi Krung Thonburi 6 is 4m wide, measured on Google Maps. Updated the default (`soiRowWidthM` in `rules/constants.ts`, `docs/rules.json`) from the old 10m placeholder to 4m, removed the now-unneeded "Narrow soi (6m)" preset button and its CSS, and rewrote the soi-width note in the UI and `docs/USER_GUIDE.md` to state the real figure instead of flagging it as unverified.
