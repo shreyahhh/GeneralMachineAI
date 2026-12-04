@@ -2,6 +2,20 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Status as of this checkpoint
+
+**Live and working:** https://shreyahhh.github.io/GeneralMachineAI/ (verified in a real browser, 0 console errors, both designs render and compute correctly). 43 tests passing, CI runs them on every push before deploying. Page title/meta updated.
+
+**What you can manually test right now:** load the live URL, see the 3D site with real OSM buildings, toggle between Design A (slim tower) and Design B (podium + tower) and watch the 3D shape and checklist change together - including a genuine near-miss failure on Design B's open-space check (682 vs 685 sqm, off by 3 sqm on this plot).
+
+**What's deliberately NOT done yet, and why:**
+- **Freehand plot-drawing UI (Terra Draw)** - not attempted. This is real interaction work I can't fully verify without you actually drawing on the map, so building it unattended risked shipping something subtly broken. The pipeline *is* now refactored to accept any plot + road-edge selection as parameters (see `scenario.ts`'s `ScenarioInput`), proven on a second, differently-shaped plot in `scenarioGeneralization.test.ts` - so wiring a drawn polygon in is a UI task now, not a pipeline rewrite.
+- **Exact plot position/shape** - still the placeholder pentagon from earlier in the session, not a surveyed parcel. Worth eyeballing against the real site on your first look.
+- **Parking floor area vs. FAR** - Design A still doesn't net parking out of FAR (Design B does). Worth deciding whether Design A needs the same treatment or whether having one design that doesn't model it is itself useful contrast.
+- Code-splitting: the production JS bundle is ~450KB gzipped (mostly MapLibre) - fine for a demo, flagged by the build as something to dynamic-import if it matters later.
+
+**If you want to keep me building**, the highest-value next steps in order: (1) Terra Draw plot drawing with your own verification, (2) repositioning the sample plot to a real parcel, (3) netting parking out of Design A too, (4) code-splitting for load time.
+
 ## Milestone: Design B (podium + tower), 39 tests passing, live with a toggle
 
 - `src/scenarioB.ts`: a second massing strategy - a wider podium (sized for parking, full setback footprint) topped by a slimmer residential tower (60% of the podium footprint). Nets parking floor area out of the FAR budget before sizing the residential portion, partially addressing the parking/FAR interaction flagged as a known limitation below.
