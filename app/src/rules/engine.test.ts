@@ -1,0 +1,140 @@
+import { describe, it, expect } from 'vitest';
+import {
+  computeMaxFloorArea,
+  computeZoningOsr,
+  computeBylawOpenSpace,
+  computeHighRiseOpenSpace,
+  worstCaseOpenSpace,
+  classifyBuilding,
+  bylawRoadSetback,
+  effectiveRoadSetback,
+  openingSetback,
+  perimeterSetback,
+  allowedHeightByOppositeRoad,
+  parkingSpacesRequired,
+  eiaRequired,
+} from './engine';
+
+describe('computeMaxFloorArea', () => {
+  it('uses zoning FAR when the wide Krung Thon Buri frontage clears every MR33 tier', () => {
+    const r = computeMaxFloorArea(2000, { rowWidthM: 73.37 });
+    expect(r.zoningMaxFloorAreaSqm).toBe(12000);
+    expect(r.mr33FrontageCapSqm).toBeNull();
+    expect(r.effectiveMaxFloorAreaSqm).toBe(12000);
+    expect(r.bindingConstraint).toBe('zoning_far');
+  });
+
+  it('blocks any high-rise/XL building entirely when the road is under 10m', () => {
+    const r = computeMaxFloorArea(2000, { rowWidthM: 8 });
+    expect(r.mr33FrontageCapSqm).toBe(0);
+    expect(r.effectiveMaxFloorAreaSqm).toBe(0);
+    expect(r.bindingConstraint).toBe('mr33_frontage_cap');
+  });
+
+  it('caps at 30,000 sqm when the road is 10-18m and zoning would allow more', () => {
+    const r = computeMaxFloorArea(10000, { rowWidthM: 14 });
+    expect(r.zoningMaxFloorAreaSqm).toBe(60000);
+    expect(r.mr33FrontageCapSqm).toBe(30000);
+    expect(r.effectiveMaxFloorAreaSqm).toBe(30000);
+    expect(r.bindingConstraint).toBe('mr33_frontage_cap');
+  });
+});
+
+describe('open space checks', () => {
+  it('zoning OSR (5% of floor area) and Bylaw OSR (30% of plot) coincide exactly at max FAR for Y.8', () => {
+    const plotAreaSqm = 2000;
+    const totalFloorAreaSqm = plotAreaSqm * 6; // max FAR
+    const zoningOsr = computeZoningOsr(totalFloorAreaSqm);
+    const bylawOsr = computeBylawOpenSpace(plotAreaSqm, true);
+    expect(zoningOsr.requiredOpenSpaceSqm).toBe(600);
+    expect(bylawOsr.requiredOpenSpaceSqm).toBe(600);
+    expect(zoningOsr.requiredOpenSpaceSqm).toBe(bylawOsr.requiredOpenSpaceSqm);
+  });
+
+  it('requires 50% of the zoning open space to be landscaped/permeable', () => {
+    const osr = computeZoningOsr(12000);
+    expect(osr.requiredOpenSpaceSqm).toBe(600);
+    expect(osr.requiredLandscapedSqm).toBe(300);
+  });
+
+  it('high-rise open space only applies once the building is high-rise or XL', () => {
+    expect(computeHighRiseOpenSpace(2000, true, false)).toBeNull();
+    const r = computeHighRiseOpenSpace(2000, true, true);
+    expect(r?.requiredOpenSpaceSqm).toBe(600);
+  });
+
+  it('worstCaseOpenSpace picks the single largest requirement across all applicable checks', () => {
+    const checks = [
+      computeZoningOsr(12000), // 600
+      computeBylawOpenSpace(2000, true), // 600
+      computeHighRiseOpenSpace(2000, true, true), // 600
+      computeBylawOpenSpace(2000, false), // 200 - should lose
+    ];
+    const worst = worstCaseOpenSpace(checks);
+    expect(worst.requiredOpenSpaceSqm).toBe(600);
+  });
+});
+
+describe('classifyBuilding', () => {
+  it('flags high-rise purely on height, no storey count involved', () => {
+    expect(classifyBuilding(23, 5000, 2000).isHighRise).toBe(true);
+    expect(classifyBuilding(22.9, 5000, 2000).isHighRise).toBe(false);
+  });
+
+  it('flags XL on total floor area OR any single floor, independent of height', () => {
+    expect(classifyBuilding(10, 15000, 2000).isXl).toBe(true);
+    expect(classifyBuilding(10, 5000, 10000).isXl).toBe(true);
+    expect(classifyBuilding(10, 5000, 2000).isXl).toBe(false);
+  });
+});
+
+describe('bylawRoadSetback', () => {
+  it('uses the centerline for narrow roads and the boundary for wider ones', () => {
+    expect(bylawRoadSetback(8)).toEqual({ setbackM: 6, referenceLine: 'centerline' });
+    expect(bylawRoadSetback(15)).toEqual({ setbackM: 1.5, referenceLine: 'boundary' });
+    expect(bylawRoadSetback(73.37)).toEqual({ setbackM: 2, referenceLine: 'boundary' });
+  });
+});
+
+describe('effectiveRoadSetback', () => {
+  it('uses the larger of the ordinary and high-rise-specific setback', () => {
+    expect(effectiveRoadSetback(73.37, false)).toBe(2);
+    expect(effectiveRoadSetback(73.37, true)).toBe(6);
+  });
+});
+
+describe('openingSetback / perimeterSetback', () => {
+  it('steps from 2m to 3m above 9m height', () => {
+    expect(openingSetback(9)).toBe(2);
+    expect(openingSetback(9.01)).toBe(3);
+  });
+
+  it('steps from 1m to 2m above 15m height, with a small-house exemption', () => {
+    expect(perimeterSetback(15, 2000)).toBe(1);
+    expect(perimeterSetback(16, 2000)).toBe(2);
+    expect(perimeterSetback(10, 250)).toBe(0);
+  });
+});
+
+describe('allowedHeightByOppositeRoad', () => {
+  it('reflects the ~150m allowance on the Krung Thon Buri frontage', () => {
+    // building face sits at the 2m ordinary setback; opposite curb is the full 73.37m away
+    const distanceToOppositeCurbM = 2 + 73.37;
+    expect(allowedHeightByOppositeRoad(distanceToOppositeCurbM)).toBeCloseTo(150.74, 1);
+  });
+});
+
+describe('parkingSpacesRequired', () => {
+  it('requires one space per unit >=60 sqm, and none for smaller studio units', () => {
+    const units = [{ areaSqm: 65 }, { areaSqm: 90 }, { areaSqm: 45 }];
+    expect(parkingSpacesRequired(units)).toBe(2);
+  });
+});
+
+describe('eiaRequired', () => {
+  it('triggers on unit count OR floor area, either alone', () => {
+    expect(eiaRequired(80, 1000)).toBe(true);
+    expect(eiaRequired(10, 4000)).toBe(true);
+    expect(eiaRequired(10, 1000)).toBe(false);
+  });
+});
