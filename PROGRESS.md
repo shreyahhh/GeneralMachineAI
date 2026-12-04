@@ -2,6 +2,14 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: whole-plot drag-and-drop for the default site, and a major map-sync reliability bug found and fixed
+
+Triggered by: "I should be able to drag and drop the whole structure of the plot... also the default one as well. How can I verify this?"
+
+- **Added whole-plot dragging for the default site** - it was never added to Terra Draw's own editable store (only a freshly-drawn plot was), so it could never be dragged even though the drag feature itself was already configured. Hit and fixed a real validation error along the way (`addFeatures()` rejects the default plot's geodesic-math-derived coordinates for "excessive precision" - fixed by rounding to the same precision Terra Draw itself uses).
+- **Found and fixed a much bigger, previously-undiagnosed bug**: both places that keep the map in sync with the app's state used a pattern (`if (map.isStyleLoaded()) ... else map.once('load', ...)`) that silently dropped the update entirely whenever `isStyleLoaded()` returned false - which, confirmed via direct instrumentation, happens on most checks on this particular map style. The map's `'load'` event only fires once at startup, so the fallback path registered a callback that would never run again. This wasn't limited to dragging - it could affect any live map update (Design A/B switches, assumption changes, anything), and its intermittent nature is very likely the explanation for any earlier "the map doesn't always update" flakiness that was never pinned down to one cause. Fixed by calling the update logic directly instead of gating it - each individual layer/source lookup already null-checks itself, which was the only guard actually needed.
+- Verified definitively: programmatically moved the default plot's geometry the same way a real drag does, and confirmed the plot outline, road-edge colors, edge labels, and 3D massing all now move together to the new location. Spot-checked Design A/B switching afterward too, to confirm the fix isn't scoped to just one trigger. All temporary debugging instrumentation was removed before committing. 86 tests passing, 0 console errors.
+
 ## Milestone: full side-panel redesign, Google Maps-inspired
 
 Triggered by: "use the google maps side panel for inspiration... the text and everything looks very crowded... this looks very ai generated."

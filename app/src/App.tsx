@@ -32,6 +32,14 @@ const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const CAMERA_3D = { pitch: 55, bearing: -20 };
 const CAMERA_TOP = { pitch: 0, bearing: 0 };
 
+// Terra Draw rejects addFeatures() calls with coordinates more precise than
+// this (confirmed live: "Feature has coordinates with excessive precision") -
+// geodesic-math-derived plots (e.g. THROUGH_LOT_PLOT, built with turf's
+// translate/distance helpers) routinely have 14+ decimal places, far beyond
+// what a real GPS/map-click coordinate would ever have. Must match the
+// adapter's own `coordinatePrecision` below.
+const TERRA_DRAW_COORDINATE_PRECISION = 9;
+
 // Vite bundles maplibre-gl's worker module inline by default, which breaks the
 // `new Worker(...)` construction at runtime in production builds. Serving the
 // worker file as a static asset and pointing MapLibre at it directly fixes it.
@@ -245,6 +253,36 @@ function edgeLabelFeatures(plot: Feature<Polygon>, mainIndices: number[], second
     mid.properties = { label: String(i + 1), group };
     return mid;
   });
+}
+
+/**
+ * Loads a plot into Terra Draw's own store as a selected, editable feature -
+ * without this, a polygon only becomes draggable/editable once the user
+ * explicitly draws one from scratch via the polygon tool. The default site
+ * was never added this way, so it could never be dragged or have its
+ * vertices moved - only a freshly hand-drawn plot could. Used both on initial
+ * mount and after "Reset to default", so the default site is always
+ * draggable, not just a user-drawn replacement for it.
+ */
+function loadPlotIntoDraw(draw: TerraDraw, plot: Feature<Polygon>): string | number | null {
+  // Round to the adapter's own coordinatePrecision - a geodesic-math-derived
+  // plot can carry 14+ decimal places, which addFeatures rejects outright
+  // ("Feature has coordinates with excessive precision"), confirmed live.
+  const round = (n: number) => Number(n.toFixed(TERRA_DRAW_COORDINATE_PRECISION));
+  const roundedRing = plot.geometry.coordinates[0].map(([lng, lat]) => [round(lng), round(lat)]);
+  const results = draw.addFeatures([
+    {
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: [roundedRing] },
+      properties: { mode: 'polygon' },
+    } as any,
+  ]);
+  if (!results[0]?.valid) return null;
+  const snapshot = draw.getSnapshot();
+  const added = snapshot[snapshot.length - 1];
+  if (!added || added.id === undefined) return null;
+  draw.selectFeature(added.id);
+  return added.id;
 }
 
 function App() {
@@ -469,7 +507,7 @@ function App() {
 
       const adapter = new TerraDrawMapLibreGLAdapter({
         map,
-        coordinatePrecision: 9,
+        coordinatePrecision: TERRA_DRAW_COORDINATE_PRECISION,
         // Without this, Terra Draw appends its own polygon/vertex rendering
         // layers AFTER every layer added above - including road-edges-line -
         // so once a plot becomes an active drawn feature, Terra Draw's own
@@ -536,7 +574,14 @@ function App() {
           setSecondaryRoadFacingEdgeIndices([]);
         }
         setPlot(feature as Feature<Polygon>);
+        setIsUserPlot(true);
       });
+
+      // Loads the default site as a selected, draggable Terra Draw feature
+      // right away - without this, dragging/reshaping only ever worked for a
+      // plot the user explicitly drew from scratch ("I should be able to drag
+      // and drop the whole structure... also the default one as well").
+      drawnFeatureIdRef.current = loadPlotIntoDraw(draw, THROUGH_LOT_PLOT);
     });
 
     return () => {
@@ -551,71 +596,78 @@ function App() {
   // - setStyle reloads the whole style and would silently drop every custom
   // source/layer added in the mount effect above (plot, road edges, envelope,
   // edge labels), requiring them all to be re-added from scratch.
+  //
+  // Deliberately does NOT gate this on map.isStyleLoaded() - confirmed live
+  // that isStyleLoaded() can report false indefinitely on this style (the
+  // vector basemap keeps a handful of sprite icons permanently unresolved -
+  // see the "Image ... could not be loaded" console warnings), and the map's
+  // own 'load' event only ever fires once at startup, so `map.once('load',
+  // apply)` as a fallback would register a callback that NEVER fires again -
+  // silently dropping every update after the first. Each layer/source call
+  // below already null-checks its own existence, which is the only guard
+  // actually needed for the brief pre-load window.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const apply = () => {
-      const showSatellite = basemap === 'satellite';
-      if (map.getLayer('satellite-layer')) {
-        map.setLayoutProperty('satellite-layer', 'visibility', showSatellite ? 'visible' : 'none');
+    const showSatellite = basemap === 'satellite';
+    if (map.getLayer('satellite-layer')) {
+      map.setLayoutProperty('satellite-layer', 'visibility', showSatellite ? 'visible' : 'none');
+    }
+    for (const id of baseStyleLayerIdsRef.current) {
+      if (map.getLayer(id)) {
+        map.setLayoutProperty(id, 'visibility', showSatellite ? 'none' : 'visible');
       }
-      for (const id of baseStyleLayerIdsRef.current) {
-        if (map.getLayer(id)) {
-          map.setLayoutProperty(id, 'visibility', showSatellite ? 'none' : 'visible');
-        }
-      }
-    };
-    if (map.isStyleLoaded()) apply();
-    else map.once('load', apply);
+    }
   }, [basemap]);
 
   // Keep the plot source + envelope + road-edge highlight in sync with state.
+  // See the basemap effect above for why this calls its update directly
+  // rather than gating on map.isStyleLoaded() - confirmed live this was
+  // silently dropping every update after the first (including drag/edit
+  // updates to the plot itself), not just a theoretical risk.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const apply = () => {
-      const plotSource = map.getSource('plot') as maplibregl.GeoJSONSource | undefined;
-      if (plotSource) plotSource.setData(plot);
 
-      const edgeSource = map.getSource('road-edges') as maplibregl.GeoJSONSource | undefined;
-      if (edgeSource) {
-        edgeSource.setData({
-          type: 'FeatureCollection',
-          features: roadEdgeFeatures(plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices) as any,
-        });
-      }
+    const plotSource = map.getSource('plot') as maplibregl.GeoJSONSource | undefined;
+    if (plotSource) plotSource.setData(plot);
 
-      const edgeLabelSource = map.getSource('edge-labels') as maplibregl.GeoJSONSource | undefined;
-      if (edgeLabelSource) {
-        edgeLabelSource.setData({
-          type: 'FeatureCollection',
-          features: edgeLabelFeatures(plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices) as any,
-        });
-      }
+    const edgeSource = map.getSource('road-edges') as maplibregl.GeoJSONSource | undefined;
+    if (edgeSource) {
+      edgeSource.setData({
+        type: 'FeatureCollection',
+        features: roadEdgeFeatures(plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices) as any,
+      });
+    }
 
-      const footprintOutlineSource = map.getSource('footprint-outline') as maplibregl.GeoJSONSource | undefined;
-      if (footprintOutlineSource) {
-        const groundFootprint = groundFootprintFor(design, scenarioA, scenarioB);
-        footprintOutlineSource.setData({
-          type: 'FeatureCollection',
-          features: groundFootprint ? [groundFootprint as any] : [],
-        });
-      }
+    const edgeLabelSource = map.getSource('edge-labels') as maplibregl.GeoJSONSource | undefined;
+    if (edgeLabelSource) {
+      edgeLabelSource.setData({
+        type: 'FeatureCollection',
+        features: edgeLabelFeatures(plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices) as any,
+      });
+    }
 
-      const envelopeSource = map.getSource('envelope') as maplibregl.GeoJSONSource | undefined;
-      if (envelopeSource) {
-        const massings = massingFeaturesFor(design, scenarioA, scenarioB);
-        envelopeSource.setData({
-          type: 'FeatureCollection',
-          features: massings.map((m) => ({
-            ...m.geometry,
-            properties: { baseM: m.baseM, topM: m.heightM },
-          })) as any,
-        });
-      }
-    };
-    if (map.isStyleLoaded()) apply();
-    else map.once('load', apply);
+    const footprintOutlineSource = map.getSource('footprint-outline') as maplibregl.GeoJSONSource | undefined;
+    if (footprintOutlineSource) {
+      const groundFootprint = groundFootprintFor(design, scenarioA, scenarioB);
+      footprintOutlineSource.setData({
+        type: 'FeatureCollection',
+        features: groundFootprint ? [groundFootprint as any] : [],
+      });
+    }
+
+    const envelopeSource = map.getSource('envelope') as maplibregl.GeoJSONSource | undefined;
+    if (envelopeSource) {
+      const massings = massingFeaturesFor(design, scenarioA, scenarioB);
+      envelopeSource.setData({
+        type: 'FeatureCollection',
+        features: massings.map((m) => ({
+          ...m.geometry,
+          properties: { baseM: m.baseM, topM: m.heightM },
+        })) as any,
+      });
+    }
   }, [design, scenarioA, scenarioB, plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices]);
 
   const startDrawingPlot = () => {
@@ -633,11 +685,15 @@ function App() {
 
   const resetToSamplePlot = () => {
     const draw = drawRef.current;
+    drawnFeatureIdRef.current = null;
     if (draw) {
       draw.clear();
       draw.setMode('select');
+      // Reload the default plot as a draggable feature rather than leaving it
+      // as a plain, non-editable layer - the default site should always be
+      // draggable, not just a user-drawn replacement for it.
+      drawnFeatureIdRef.current = loadPlotIntoDraw(draw, THROUGH_LOT_PLOT);
     }
-    drawnFeatureIdRef.current = null;
     setIsDrawing(false);
     setIsUserPlot(false);
     setPlot(THROUGH_LOT_PLOT);
