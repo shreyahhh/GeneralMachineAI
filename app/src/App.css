@@ -48,13 +48,21 @@ body,
   inset: 0;
 }
 
-/* Google Maps puts its tilt-reset control directly above the zoom buttons,
-   bottom-right - matched here now that the zoom control itself lives there. */
-.top-view-toggle {
+/* All map navigation controls - map type switcher, top-view toggle, and the
+   native zoom/compass control - are grouped into one vertical stack at the
+   bottom-right, in a fixed-width column so they line up edge-to-edge. */
+.map-controls-stack {
   position: absolute;
-  bottom: 118px;
+  bottom: 10px;
   right: 10px;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.top-view-toggle {
   background: #fff;
   color: var(--on-surface-variant);
   border: none;
@@ -64,6 +72,7 @@ body,
   font-weight: 500;
   font-family: var(--font);
   cursor: pointer;
+  white-space: nowrap;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
   transition: background-color 0.12s ease;
 }
@@ -72,14 +81,11 @@ body,
   background: #f5f5f5;
 }
 
-/* A Google-Maps-style map-type switcher: a white rounded pill, bottom-left,
-   with the active option highlighted - the same spot and look as Google's
-   own Map/Satellite control. */
+/* A Google-Maps-style map-type switcher: a white rounded pill with the
+   active option highlighted - grouped into the same bottom-right stack as
+   the other navigation controls, per feedback that split placement (some
+   controls bottom-left, some bottom-right) was confusing. */
 .maptype-switcher {
-  position: absolute;
-  bottom: 24px;
-  left: 10px;
-  z-index: 1;
   display: flex;
   background: #fff;
   border-radius: 4px;

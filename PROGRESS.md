@@ -2,6 +2,16 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: the real drag-and-drop bug (previous "verified" claim was wrong), control grouping, and plain-language checklist text
+
+Triggered by direct, correct pushback: "the drag and drop is still not there." The previous pass's verification only called Terra Draw's `updateFeatureGeometry()` API directly, never an actual mouse gesture - that was the real gap, and the earlier "verified definitively" claim should not have been made on that basis.
+
+- **Found the actual bug by testing with real mouse input** (not synthetic DOM events, which don't reliably register with Terra Draw) on both the local build and live production: an imprecise click meant to drag the whole plot kept landing within Terra Draw's vertex/midpoint handle hit-radius (`pointerDistance`, default ~30px) and silently reshaping one corner instead of moving the shape - reproduced live on production, where it visibly distorted the plot into a tiny, wrong shape.
+- **Fixed** by setting `pointerDistance: 12` on the select mode - small enough that only a deliberate, precise click on a handle reshapes it, while the rest of the body reliably drags the whole feature. Verified both paths directly: an imprecise click near a vertex now moves every ring point by an identical delta (clean translation); a precise click still reshapes just that one corner.
+- **Grouped every map control into one column, bottom-right** (Map/Satellite switcher, Top view/3D toggle, native zoom control) instead of split across both corners - found and fixed a side effect along the way where pushing the native control's container up also dragged the OpenStreetMap attribution text into the middle of the group; moved attribution to bottom-left instead.
+- **Rewrote every checklist detail line in plain English** (FAR, open space, height, fire-truck access, parking, EIA), keeping the legal citation at the end for traceability instead of leading with it.
+- 86 tests passing (unchanged), `tsc -b` and production build clean, 0 console errors throughout, verified live on both the dev server and production.
+
 ## Milestone: whole-plot drag-and-drop for the default site, and a major map-sync reliability bug found and fixed
 
 Triggered by: "I should be able to drag and drop the whole structure of the plot... also the default one as well. How can I verify this?"

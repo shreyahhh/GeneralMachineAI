@@ -303,35 +303,38 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
     {
       label: `FAR: ${totalFloorAreaSqm.toFixed(0)} / ${far.effectiveMaxFloorAreaSqm.toFixed(0)} sqm (parking ${(parkingFloors * footprintAreaSqm).toFixed(0)} + ${upperUseLabel} ${upperFloorAreaSqm.toFixed(0)})`,
       pass: totalFloorAreaSqm <= far.effectiveMaxFloorAreaSqm,
-      detail: 'zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5 - parking floor area netted out of the budget here',
+      detail:
+        'FAR (floor area ratio) caps how much total floor space you can build relative to the plot size. Parking floors are excluded from this budget, so they don\'t eat into how much you can build above ground. (zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5)',
     },
     {
       label: `Open space: ${providedOpenSpaceSqm.toFixed(0)} / ${worstOsr.requiredOpenSpaceSqm.toFixed(0)} sqm required (worst of 3 checks, ${openSpacePercent})`,
       pass: providedOpenSpaceSqm >= worstOsr.requiredOpenSpaceSqm,
-      detail: 'zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52; mr33_2535 ข้อ 6',
+      detail:
+        'A minimum share of the plot must be left as open space (not built over) - 30% for residential, 10% for office. The required amount is checked three different ways and the strictest one wins. (zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52; mr33_2535 ข้อ 6)',
     },
     {
       label: `Height: ${heightM.toFixed(1)} / ${maxAllowedHeightM === Infinity ? '∞' : maxAllowedHeightM.toFixed(0)} m allowed, worst point of ${heightBands.length}-band sloped opposite-road envelope`,
       pass: heightM <= maxAllowedHeightM,
-      detail: `bma_bylaw_2544 ข้อ 49 (height <= 2x distance to the opposite curb, evaluated per point, not one flat number); floor-to-floor is a ${floorToFloorM}m design assumption (editable) - legal minimum is ${isResidential ? '2.60m' : '3.00m'} floor-to-floor, mr55_2543 ข้อ 22`,
+      detail: `The taller the building, the farther it must sit back from the road - the limit is 2x the width of the road across from it, checked at every point along the facade rather than as one flat height cap. Floor-to-floor height here is set to ${floorToFloorM}m (you can edit this); the legal minimum is ${isResidential ? '2.60m' : '3.00m'}. (bma_bylaw_2544 ข้อ 49; mr55_2543 ข้อ 22)`,
     },
     {
       label: classification.isHighRiseOrXl
         ? `Fire-truck access: ${fireLanePass ? 'every edge clears' : 'at least one edge is under'} the 6m encircling lane once high-rise/XL`
         : 'Fire-truck access lane: not applicable (below high-rise/XL threshold)',
       pass: fireLanePass,
-      detail: 'mr33_2535 ข้อ 3 - a continuous >=6m-wide clear path must encircle the building, not just a setback distance on paper; checked across every edge, not assumed from the setback fix alone',
+      detail:
+        'Fire trucks need a clear path at least 6m wide running all the way around the building. This is checked edge-by-edge on the actual shape, not just assumed from the setback numbers alone. (mr33_2535 ข้อ 3)',
     },
     isResidential
       ? {
           label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required for ~${estimatedUnits} estimated units`,
           pass: parkingPass,
-          detail: `bma_bylaw_2544 ข้อ 83(3), 84(3) - 1 space per unit (unit >=60 sqm); unit size ${unitAreaSqm} sqm and ${parkingAreaPerSpaceSqm} sqm/space are editable assumptions (ข้อ 86 cites only the 12 sqm bay itself)`,
+          detail: `Residential buildings need 1 parking space per unit (for units 60 sqm or larger). Unit size (${unitAreaSqm} sqm) and space size (${parkingAreaPerSpaceSqm} sqm) are editable assumptions used to estimate how many units and spaces fit. (bma_bylaw_2544 ข้อ 83(3), 84(3))`,
         }
       : {
           label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required (office, area-based)`,
           pass: parkingPass,
-          detail: `bma_bylaw_2544 ข้อ 83(6), 84(6) - 1 space per 60 sqm of office floor area; ${parkingAreaPerSpaceSqm} sqm/space is an editable assumption (ข้อ 86 cites only the 12 sqm bay itself)`,
+          detail: `Office buildings need 1 parking space per 60 sqm of office floor area. Space size (${parkingAreaPerSpaceSqm} sqm) is an editable assumption. (bma_bylaw_2544 ข้อ 83(6), 84(6))`,
         },
     isResidential
       ? {
@@ -340,13 +343,15 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
             : 'No EIA filing required at this size',
           pass: true,
           kind: 'notice', // a filing-requirement notice, not a pass/fail legal gate
-          detail: 'MONRE Notification B.E. 2561 (residential/condo threshold)',
+          detail:
+            'This is a filing requirement, not a pass/fail design limit - that\'s why it shows an info icon rather than a tick or cross. Large residential/condo projects (80+ units or 4,000+ sqm) must file an Environmental Impact Assessment with the government before construction. (MONRE Notification B.E. 2561)',
         }
       : {
           label: 'EIA trigger not modeled for office buildings',
           pass: true,
           kind: 'notice',
-          detail: 'Residential EIA threshold (80 units / 4,000 sqm) does not apply to office use; no office-specific threshold was confirmed in this research pass - flagged, not guessed',
+          detail:
+            'The residential EIA threshold (80 units / 4,000 sqm) does not apply to office buildings. This tool could not confirm an office-specific threshold, so it\'s flagged here rather than guessed - check with a licensed consultant before relying on this for an office project.',
         },
   ];
 

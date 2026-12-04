@@ -289,6 +289,7 @@ function App() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const drawRef = useRef<TerraDraw | null>(null);
+  const controlsStackRef = useRef<HTMLDivElement | null>(null);
   const drawnFeatureIdRef = useRef<string | number | null>(null);
   const baseStyleLayerIdsRef = useRef<string[]>([]);
 
@@ -380,8 +381,15 @@ function App() {
       zoom: 17,
       pitch: CAMERA_3D.pitch,
       bearing: CAMERA_3D.bearing,
+      // The default attribution control shares the same bottom-right corner
+      // container as the zoom control, so pushing that corner up (to group
+      // the zoom control with our custom controls stack, below) would also
+      // drag the attribution text up into the middle of the stack. Placing
+      // it bottom-left instead keeps it out of the way entirely.
+      attributionControl: false,
     });
     mapRef.current = map;
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
 
     // Bottom-right, matching Google Maps' own zoom control placement.
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
@@ -525,6 +533,15 @@ function App() {
         modes: [
           new TerraDrawPolygonMode(),
           new TerraDrawSelectMode({
+            // Terra Draw's default hit-radius for grabbing a vertex/midpoint
+            // handle (~30px) extends well into what looks like "the middle"
+            // of the plot on screen, especially once zoomed in - a click
+            // meant to drag the whole shape kept landing on a handle instead
+            // and silently reshaping a single corner. Shrinking this makes
+            // whole-feature dragging the reliable default; precise reshaping
+            // is still available (zoomed in, or via the edge-length inputs
+            // above, which edit an exact length rather than an eyeballed drag).
+            pointerDistance: 12,
             flags: {
               polygon: {
                 feature: {
@@ -619,6 +636,25 @@ function App() {
       }
     }
   }, [basemap]);
+
+  // MapLibre's own NavigationControl (zoom + compass) positions itself via
+  // its own 'bottom-right' control container, outside React's render tree -
+  // it can't just be made a child of .map-controls-stack. Instead, measure
+  // the custom stack's height and push the native control up by that much
+  // (plus a gap) so the two visually read as one grouped column, per
+  // feedback that scattering map controls across corners was confusing.
+  useEffect(() => {
+    const stackEl = controlsStackRef.current;
+    const nativeCtrl = mapContainerRef.current?.querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right');
+    if (!stackEl || !nativeCtrl) return;
+    const sync = () => {
+      nativeCtrl.style.marginBottom = `${stackEl.getBoundingClientRect().height + 18}px`;
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(stackEl);
+    return () => observer.disconnect();
+  }, []);
 
   // Keep the plot source + envelope + road-edge highlight in sync with state.
   // See the basemap effect above for why this calls its update directly
@@ -765,18 +801,20 @@ function App() {
     <div className="app-root">
       <div ref={mapContainerRef} className="map-container" />
 
-      <div className="maptype-switcher" role="group" aria-label="Map type">
-        <button className={basemap === 'map' ? 'active' : ''} onClick={() => setBasemap('map')}>
-          Map
-        </button>
-        <button className={basemap === 'satellite' ? 'active' : ''} onClick={() => setBasemap('satellite')}>
-          Satellite
+      <div className="map-controls-stack" ref={controlsStackRef}>
+        <div className="maptype-switcher" role="group" aria-label="Map type">
+          <button className={basemap === 'map' ? 'active' : ''} onClick={() => setBasemap('map')}>
+            Map
+          </button>
+          <button className={basemap === 'satellite' ? 'active' : ''} onClick={() => setBasemap('satellite')}>
+            Satellite
+          </button>
+        </div>
+
+        <button className="top-view-toggle" onClick={toggleTopView}>
+          {isTopView ? '3D view' : 'Top view (see all edges)'}
         </button>
       </div>
-
-      <button className="top-view-toggle" onClick={toggleTopView}>
-        {isTopView ? '3D view' : 'Top view (see all edges)'}
-      </button>
       <div className="panel">
         <div className="panel-header">
           <h1>Krung Thon Buri Road</h1>
