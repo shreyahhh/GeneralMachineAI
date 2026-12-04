@@ -119,6 +119,81 @@ function Aside({ summary, children }: { summary: string; children: ReactNode }) 
   );
 }
 
+type IconName = 'plot' | 'roads' | 'building' | 'tune' | 'layers' | 'checklist';
+
+/** Small single-color line icons for section headers, in the spirit of Google
+ * Maps' own panel (a plain wall of bold-caps text labels was part of what
+ * read as crowded/templated) - simple shapes only, deliberately avoiding
+ * complex hand-copied icon paths that are easy to get subtly wrong. */
+function Icon({ name }: { name: IconName }) {
+  const common = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor' } as const;
+  switch (name) {
+    case 'plot':
+      return (
+        <svg {...common} strokeWidth={1.8}>
+          <path d="M12 21s7-7.2 7-12a7 7 0 1 0-14 0c0 4.8 7 12 7 12z" strokeLinejoin="round" />
+          <circle cx="12" cy="9" r="2.5" />
+        </svg>
+      );
+    case 'roads':
+      return (
+        <svg {...common} strokeWidth={1.8}>
+          <path d="M9 3 4.5 21h4l1-6h5l1 6h4L15 3H9z" strokeLinejoin="round" />
+          <line x1="12" y1="7" x2="12" y2="15" strokeDasharray="2 2" />
+        </svg>
+      );
+    case 'building':
+      return (
+        <svg {...common} strokeWidth={1.8}>
+          <rect x="5" y="3" width="14" height="18" rx="1" />
+          <line x1="8" y1="7" x2="10" y2="7" />
+          <line x1="14" y1="7" x2="16" y2="7" />
+          <line x1="8" y1="11" x2="10" y2="11" />
+          <line x1="14" y1="11" x2="16" y2="11" />
+          <line x1="8" y1="15" x2="10" y2="15" />
+          <line x1="14" y1="15" x2="16" y2="15" />
+          <line x1="10" y1="21" x2="10" y2="18" />
+          <line x1="14" y1="21" x2="14" y2="18" />
+        </svg>
+      );
+    case 'tune':
+      return (
+        <svg {...common} strokeWidth={1.8}>
+          <line x1="4" y1="7" x2="20" y2="7" />
+          <circle cx="15" cy="7" r="2" fill="#fff" />
+          <line x1="4" y1="14" x2="20" y2="14" />
+          <circle cx="9" cy="14" r="2" fill="#fff" />
+          <line x1="4" y1="20" x2="20" y2="20" />
+          <circle cx="17" cy="20" r="2" fill="#fff" />
+        </svg>
+      );
+    case 'layers':
+      return (
+        <svg {...common} strokeWidth={1.8} strokeLinejoin="round">
+          <path d="M12 3 3 8l9 5 9-5-9-5z" />
+          <path d="M3 13l9 5 9-5" />
+        </svg>
+      );
+    case 'checklist':
+      return (
+        <svg {...common} strokeWidth={1.8}>
+          <rect x="4" y="3" width="16" height="18" rx="1.5" />
+          <path d="M8 9.5l1.6 1.6L13 7.5" strokeLinecap="round" strokeLinejoin="round" />
+          <line x1="8" y1="15" x2="16" y2="15" strokeLinecap="round" />
+        </svg>
+      );
+  }
+}
+
+function SectionHeading({ icon, children }: { icon: IconName; children: ReactNode }) {
+  return (
+    <h2>
+      <Icon name={icon} />
+      <span>{children}</span>
+    </h2>
+  );
+}
+
 // Sane real-world bounds for the four editable design assumptions - guards
 // against driving the design into degenerate territory (a 0-floor building,
 // an oscillating parking count) that a realistic project would never
@@ -649,21 +724,12 @@ function App() {
       <div className="panel">
         <div className="panel-header">
           <h1>Krung Thon Buri Road</h1>
-          <p className="subtitle-badge">Zone Y.8 feasibility</p>
           <p className="subtitle">
-            Plot {plotAreaSqm.toFixed(0)} sqm · main road {roadRowWidthM} m
+            Zone Y.8 · {plotAreaSqm.toFixed(0)} m² plot · main road {roadRowWidthM} m
             {secondaryRoadFacingEdgeIndices.length > 0 ? ` · soi ${secondaryRoadRowWidthM} m` : ''}
           </p>
-          <Aside summary="New here? What this tool does">
-            Draw or pick a plot, mark which edges face a road, and see what you're legally allowed to build -
-            floor area, height, parking, open space - with two example designs that fit those limits. Every
-            rule is cited; every design choice is labeled. See docs/USER_GUIDE.md for a full walkthrough.
-          </Aside>
-        </div>
 
-        <section className="section">
-          <h2>Plot</h2>
-          <div className="design-toggle">
+          <div className="quick-actions">
             <button className={isDrawing ? 'active' : ''} onClick={startDrawingPlot} disabled={isDrawing}>
               {isDrawing ? 'Click map to draw…' : isUserPlot ? 'Redraw plot' : 'Draw your own plot'}
             </button>
@@ -677,10 +743,16 @@ function App() {
               finishing, drag any corner to reshape it - the envelope updates live.
             </p>
           )}
-        </section>
+
+          <Aside summary="New here? What this tool does">
+            Draw or pick a plot, mark which edges face a road, and see what you're legally allowed to build -
+            floor area, height, parking, open space - with two example designs that fit those limits. Every
+            rule is cited; every design choice is labeled. See docs/USER_GUIDE.md for a full walkthrough.
+          </Aside>
+        </div>
 
         <section className="section">
-          <h2>Roads</h2>
+          <SectionHeading icon="roads">Roads</SectionHeading>
           <p className="note" style={{ marginTop: 0 }}>
             Mark which edges face a road - Main (red) or Soi (orange). The numbered badge matches the dot
             on the map for that edge - use "Top view" above if an edge is hidden behind the building.
@@ -776,7 +848,7 @@ function App() {
         </section>
 
         <section className="section">
-          <h2>Building type</h2>
+          <SectionHeading icon="building">Building type</SectionHeading>
           <div className="design-toggle">
             <button
               className={buildingType === 'residential' ? 'active' : ''}
@@ -791,7 +863,7 @@ function App() {
         </section>
 
         <section className="section">
-          <h2>Assumptions (editable)</h2>
+          <SectionHeading icon="tune">Assumptions (editable)</SectionHeading>
           <p className="note" style={{ marginTop: 0 }}>
             Design choices, not legal minimums - change these freely.
           </p>
@@ -863,7 +935,7 @@ function App() {
         </section>
 
         <section className="section">
-          <h2>Design</h2>
+          <SectionHeading icon="layers">Design</SectionHeading>
           <div className="design-toggle">
             <button className={design === 'A' ? 'active' : ''} onClick={() => setDesign('A')}>
               Design A — full-footprint tower
@@ -884,7 +956,7 @@ function App() {
         </section>
 
         <section className="section">
-          <h2>Pass / fail checklist</h2>
+          <SectionHeading icon="checklist">Checklist</SectionHeading>
           <ul className="checklist">
             {checklist.map((item, i) => {
               const isNotice = item.kind === 'notice';

@@ -2,6 +2,19 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: full side-panel redesign, Google Maps-inspired
+
+Triggered by: "use the google maps side panel for inspiration... the text and everything looks very crowded... this looks very ai generated."
+
+- Switched the panel from a dark bordered-card theme to Google's own light Material palette and real brand colors (`#1a73e8` blue, `#188038` green, `#d93025` red), the same values already used for the map controls added last pass - the whole UI now reads as one design instead of a dark panel next to light map chrome.
+- Loaded Roboto (Google's own typeface) panel-wide via Google Fonts.
+- Replaced bordered "card within a card" sections with flat, divider-separated groups (Google's own panel style); dropped the decorative "Zone Y.8 feasibility" pill badge.
+- Added small line icons next to each section heading (pin, road, building, sliders, layers, checklist) so the panel has visual landmarks instead of a wall of bold-caps labels.
+- Moved "Draw your own plot" / "Reset to default" into the header as a Google-style quick-action row, mirroring Google Maps' own Directions/Save row.
+- Checklist status glyphs are now solid colored circles (green/red/blue) instead of plain colored characters.
+- Inputs and buttons restyled to Google's own conventions (light-gray inputs, blue focus ring, pill buttons that fill solid blue when selected).
+- Content and functionality unchanged - presentation-only. 86 tests passing, 0 console errors, verified across both designs and the satellite/map toggle.
+
 ## Milestone: Google-Maps-style controls, a free satellite layer, and the real "roads lose color on redraw" bug fixed
 
 Triggered by: "try to have a UI similar to that of Google Maps... different layers of the satellite view... when i redraw a plot, the roads on the map are not marked properly with the color."
