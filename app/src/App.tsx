@@ -4,14 +4,16 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from 'terra-draw';
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
 import * as turf from '@turf/turf';
-import type { Feature, Polygon } from 'geojson';
-import { SITE } from './rules/constants';
+import type { Feature, Polygon, MultiPolygon } from 'geojson';
+import { SITE, MIN_ROOM_HEIGHT } from './rules/constants';
 import { SAMPLE_PLOT, ROAD_FACING_EDGE_INDICES } from './data/samplePlot';
 import {
   evaluateScenario,
+  DEFAULT_ASSUMPTIONS,
   type ScenarioResult,
   type ChecklistItem,
   type BuildingType,
+  type ScenarioAssumptions,
 } from './scenario';
 import { evaluatePodiumTowerScenario, type PodiumTowerResult } from './scenarioB';
 import './App.css';
@@ -26,19 +28,40 @@ maplibregl.setWorkerUrl(`${import.meta.env.BASE_URL}maplibre-gl-worker.mjs`);
 type Design = 'A' | 'B';
 
 interface MassingFeature {
-  geometry: Feature<Polygon>;
+  geometry: Feature<Polygon | MultiPolygon>;
   baseM: number;
   heightM: number;
 }
 
+/**
+ * Renders each design's sloped-opposite-road height bands (scenario.ts /
+ * scenarioB.ts) as adjacent extrusions rather than one flat-topped box. When
+ * the design clears the cap everywhere (the common case on this wide-road
+ * site), every band's capHeightM >= the proposed height, so this collapses
+ * back to a visually flat volume - the stepping only becomes visible once a
+ * narrower road (or taller design) actually makes ข้อ 49 bind somewhere,
+ * which is exactly when a viewer needs to see it.
+ */
 function massingFeaturesFor(design: Design, a: ScenarioResult, b: PodiumTowerResult): MassingFeature[] {
+  const capped = (proposedM: number, capM: number) => (capM === Infinity ? proposedM : Math.min(proposedM, capM));
   if (design === 'A') {
-    return a.footprint ? [{ geometry: a.footprint, baseM: 0, heightM: a.heightM }] : [];
+    return a.heightBands.map((band) => ({
+      geometry: band.footprint,
+      baseM: 0,
+      heightM: capped(a.heightM, band.capHeightM),
+    }));
   }
   const features: MassingFeature[] = [];
-  if (b.podiumFootprint) features.push({ geometry: b.podiumFootprint, baseM: 0, heightM: b.podiumHeightM });
-  if (b.towerFootprint)
-    features.push({ geometry: b.towerFootprint, baseM: b.podiumHeightM, heightM: b.totalHeightM });
+  for (const band of b.podiumHeightBands) {
+    features.push({ geometry: band.footprint, baseM: 0, heightM: capped(b.podiumHeightM, band.capHeightM) });
+  }
+  for (const band of b.towerHeightBands) {
+    features.push({
+      geometry: band.footprint,
+      baseM: b.podiumHeightM,
+      heightM: capped(b.totalHeightM, band.capHeightM),
+    });
+  }
   return features;
 }
 
@@ -94,6 +117,12 @@ function App() {
   const [roadRowWidthM, setRoadRowWidthM] = useState<number>(SITE.roadRowWidthM);
   const [buildingType, setBuildingType] = useState<BuildingType>('residential');
   const [isDrawing, setIsDrawing] = useState(false);
+  const [assumptions, setAssumptions] = useState<ScenarioAssumptions>(DEFAULT_ASSUMPTIONS);
+
+  const updateAssumption = <K extends keyof ScenarioAssumptions>(key: K, value: number) => {
+    if (!Number.isFinite(value)) return;
+    setAssumptions((prev) => ({ ...prev, [key]: value }));
+  };
 
   const edges = useMemo(() => plotEdges(plot), [plot]);
   // Tracks the current plot's edge count so the Terra Draw 'change' handler
@@ -108,8 +137,8 @@ function App() {
   }, [edges.length]);
 
   const scenarioInput = useMemo(
-    () => ({ plot, roadFacingEdgeIndices, roadRowWidthM, buildingType }),
-    [plot, roadFacingEdgeIndices, roadRowWidthM, buildingType]
+    () => ({ plot, roadFacingEdgeIndices, roadRowWidthM, buildingType, assumptions }),
+    [plot, roadFacingEdgeIndices, roadRowWidthM, buildingType, assumptions]
   );
   const scenarioA = useMemo(() => evaluateScenario(scenarioInput), [scenarioInput]);
   const scenarioB = useMemo(() => evaluatePodiumTowerScenario(scenarioInput), [scenarioInput]);
@@ -371,6 +400,67 @@ function App() {
           <button className={buildingType === 'office' ? 'active' : ''} onClick={() => setBuildingType('office')}>
             Office
           </button>
+        </div>
+
+        <h2>Assumptions (editable)</h2>
+        <p className="note" style={{ marginTop: 0 }}>
+          None of these four are cited to a specific clause - they're engineering design choices you can
+          change. Everything else on this page is either a cited rule or clearly marked as an assumption in
+          its own detail line.
+        </p>
+        <div className="assumption-row">
+          <label>Unit size</label>
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={assumptions.unitAreaSqm}
+            onChange={(ev) => updateAssumption('unitAreaSqm', Number(ev.target.value))}
+          />
+          <span>sqm</span>
+        </div>
+        <div className="assumption-row">
+          <label>Floor-to-floor</label>
+          <input
+            type="number"
+            min={0.1}
+            step={0.1}
+            value={assumptions.floorToFloorM}
+            onChange={(ev) => updateAssumption('floorToFloorM', Number(ev.target.value))}
+          />
+          <span>m</span>
+        </div>
+        <p className="note" style={{ marginTop: 0 }}>
+          Legal minimum (mr55_2543 ข้อ 22, already floor-to-floor, not clear-height-only):{' '}
+          {buildingType === 'residential' ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM}m for{' '}
+          {buildingType}.
+          {assumptions.floorToFloorM <
+          (buildingType === 'residential' ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM)
+            ? ' Current value is BELOW this legal minimum.'
+            : ''}
+        </p>
+        <div className="assumption-row">
+          <label>Parking area/space</label>
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={assumptions.parkingAreaPerSpaceSqm}
+            onChange={(ev) => updateAssumption('parkingAreaPerSpaceSqm', Number(ev.target.value))}
+          />
+          <span>sqm</span>
+        </div>
+        <div className="assumption-row">
+          <label>Net-to-gross</label>
+          <input
+            type="number"
+            min={0.01}
+            max={1}
+            step={0.01}
+            value={assumptions.netToGrossFactor}
+            onChange={(ev) => updateAssumption('netToGrossFactor', Number(ev.target.value))}
+          />
+          <span>(unit count only)</span>
         </div>
 
         <h2>Design</h2>

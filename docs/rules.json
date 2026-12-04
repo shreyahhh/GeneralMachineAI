@@ -195,7 +195,8 @@
       "value": 6,
       "unit": "m, from every property line and public road",
       "quote_th": "ส่วนที่เป็นขอบเขตนอกสุดของอาคารสูงหรืออาคารขนาดใหญ่พิเศษไม่ว่าจะอยู่ในระดับเหนือพื้นดินหรือต่ำกว่าระดับพื้นดินต้องห่างจากเขตที่ดินของผู้อื่นหรือถนนสาธารณะไม่น้อยกว่า 6.00 เมตร ทั้งนี้ ไม่รวมถึงส่วนที่เป็นฐานรากของอาคาร",
-      "note": "Applies ONLY once the building qualifies as high-rise/XL. This is in addition to, and separate from, Bylaw ข้อ 50's ordinary road setback - whichever is larger governs at each edge once the building crosses 23m."
+      "note": "Applies ONLY once the building qualifies as high-rise/XL. This is in addition to, and separate from, Bylaw ข้อ 50's ordinary road setback - whichever is larger governs at each edge once the building crosses 23m.",
+      "bug_fix_log": "The clause text says 'เขตที่ดินของผู้อื่นหรือถนนสาธารณะ' - a neighboring property line OR a public road, i.e. EVERY outer edge. An earlier draft only applied this 6m floor to road-facing edges (via effectiveRoadSetback), leaving neighbor-facing edges governed solely by the smaller ordinary Bylaw perimeter/opening setbacks. Fixed with a new effectiveNeighborSetback() engine function applying the same 6m floor to neighbor edges once high-rise/XL. This changed the default sample site's footprint (both road and neighbor setbacks happen to land on exactly 6m there, so the footprint is now a uniform 6m inset instead of a mixed 6m-road/3m-neighbor inset) - the corrected numbers are smaller footprint, more floors, taller building than before."
     },
     "far_ceiling": {
       "clause": "ข้อ ๕",
@@ -295,23 +296,18 @@
       "effect": "may base the height calc on that wider road instead of the nearest one"
     },
     "applies_only_to_road_facing_edges": "This 2x-distance rule is measured against public roads only. Edges of the building facing a private neighboring lot are NOT governed by this sloped rule - they use the flat setback rules (ข้อ 50/52/54/55, and ข้อ 4 of MR33 if high-rise) instead.",
-    "engine_note": "Must be computed per edge/point of the building footprint against the real geometry of the facing road's opposite curb, not as a single flat height cap for the whole building."
+    "engine_note": "Must be computed per edge/point of the building footprint against the real geometry of the facing road's opposite curb, not as a single flat height cap for the whole building.",
+    "implementation_log": "Implemented as a stepped approximation (app/src/geometry/slopedEnvelope.ts): the footprint is sliced into bands at increasing distance from the road-facing edges, each capped at the height the rule allows at its own near-road boundary (the most conservative point in that band, so every point in it is genuinely compliant). The worst (lowest, nearest-road) band's cap is the real binding ceiling used for the pass/fail check - numerically identical to the single flat number used before this was implemented, since that number was always exactly the near-road-edge case. What's NEW is that every band's cap is now computed and rendered in 3D as a stepped volume, instead of a flat-topped box that gave no visual indication of the slope. On the real site (73m road), the design clears the cap everywhere, so the rendered volume stays a single flat band - the stepping only becomes visible when a narrower road or a taller design assumption actually makes the constraint bind, which is directly testable by editing road width or floor-to-floor height live in the tool."
   },
 
   "minimum_room_height": {
     "source": "mr55_2543",
     "clause": "ข้อ ๒๒",
     "quote_th": "ห้องหรือส่วนของอาคารที่ใช้ในการทำกิจกรรมต่าง ๆ ต้องมีระยะดิ่งไม่น้อยกว่าตามที่กำหนดไว้ดังต่อไปนี้ (๑) ห้องที่ใช้เป็นที่พักอาศัย บ้านแถว ห้องพักโรงแรม ห้องเรียนนักเรียนอนุบาล ครัวสำหรับอาคารอยู่อาศัย ห้องพักคนไข้พิเศษ ช่องทางเดินในอาคาร 2.60 เมตร (๒) ห้องที่ใช้เป็นสำนักงาน ห้องเรียน ห้องอาหาร ห้องโถงภัตตาคาร โรงงาน 3.00 เมตร ... ระยะดิ่งตามวรรคหนึ่งให้วัดจากพื้นถึงพื้น",
-    "translation": "Minimum clear vertical height ('ระยะดิ่ง', measured floor-to-floor per the clause's own closing line) by room use: residential/hotel-room/corridor >= 2.60m; office/classroom/dining >= 3.00m; retail/meeting-room/warehouse >= 3.50m; mezzanine sub-cases down to 2.40m.",
-    "value_used_for_residential_m": 2.60,
-    "application_to_this_project": {
-      "status": "This is the legal MINIMUM clear floor-to-floor height for residential use - a verified figure, not an assumption. It is NOT, by itself, the realistic total floor-to-floor height a residential tower is actually built at: the 2.60m is clear space only, and does not include the structural slab/beam depth and MEP (ducting, piping, ceiling void) stacked above it.",
-      "floor_to_floor_assumption_used": {
-        "value_m": 3.2,
-        "breakdown": "2.60 m cited legal minimum clear height (mr55_2543 ข้อ 22) + ~0.60 m assumed allowance for slab/beam depth and MEP space above the ceiling - a typical construction figure for a Bangkok residential tower, not itself cited to a specific clause.",
-        "note": "This replaces the earlier wholly-unsourced 3.2m constant. The 2.60m floor is now a real legal citation; only the ~0.6m structural/MEP allowance on top of it remains an engineering assumption (and is now labeled as exactly that, not folded invisibly into one number)."
-      }
-    }
+    "translation": "Minimum vertical clearance ('ระยะดิ่ง') by room use, and the clause's own closing line says it is measured FLOOR TO FLOOR ('ระยะดิ่งตามวรรคหนึ่งให้วัดจากพื้นถึงพื้น') - so each figure below is already a complete floor-to-floor minimum, not a clear-ceiling-height figure that excludes the slab: residential/hotel-room/corridor >= 2.60m; office/classroom/dining >= 3.00m; retail/meeting-room/warehouse >= 3.50m; mezzanine sub-cases down to 2.40m.",
+    "legal_minimum_floor_to_floor_m": { "residential": 2.60, "office": 3.00 },
+    "correction_log": "An earlier draft misread this clause as governing CLEAR ceiling height only, and added a further ~0.6m 'structural/MEP allowance' on top of the cited 2.60m to reach the tool's 3.2m design default - double-counting, since the clause's own measurement rule already makes 2.60m a complete floor-to-floor figure. Corrected: the legal minimum (2.60m residential / 3.00m office) is cited as-is; the tool's floor-to-floor design assumption (default 3.2m, now a user-editable input, not a fixed decomposition) is reported as a single separate design choice that happens to exceed the legal minimum, not as '2.6 cited + 0.6 assumed'.",
+    "application_to_this_project": "The legal minimum is shown in the UI next to the editable floor-to-floor input, per building type, with a warning if the user sets a value below it. The tool's own default (3.2m) is a design assumption, editable, and never presented as a decomposition of the cited figure."
   },
 
   "condo_and_parking": {
@@ -359,8 +355,17 @@
         "cited_bay_area_source": "2.4m x 5.0m perpendicular bay, bma_bylaw_2544 ข้อ ๘๖ (already cited above)",
         "assumed_aisle_share_sqm": 18,
         "assumed_aisle_share_note": "Drive-aisle/ramp/circulation floor area apportioned per space - an industry rule-of-thumb figure for a double-loaded perpendicular layout, NOT cited to a specific clause. No Thai regulation found that fixes a total gross area per space including circulation; ข้อ ๘๘ fixes driveway WIDTH (6m two-way / 3.5m one-way) but not how much aisle area to apportion per bay. Searched specifically for this during the accuracy pass; flagging as an honest gap rather than inventing a citation."
-      }
+      },
+      "editable_in_ui": "This total (default 30 sqm) is now a single user-editable input in the app, labeled 'assumption' - the 12/18 split above is background for why 30 is the default, not a fixed decomposition enforced in the UI."
     }
+  },
+
+  "editable_assumptions": {
+    "note": "Four figures used by the engine are not cited to any clause - they are engineering design choices. All four are user-editable inputs in the app (labeled 'assumption'), not fixed constants, so a viewer can see exactly how much of the result depends on a judgment call rather than law.",
+    "unit_size_sqm": { "default": 65, "used_for": "turning a residential floor-area budget into an estimated unit count (and the parking/EIA figures derived from it)" },
+    "floor_to_floor_m": { "default": 3.2, "used_for": "turning a floor-area budget into a building height; see minimum_room_height for the cited legal minimum this exceeds" },
+    "parking_area_per_space_sqm": { "default": 30, "used_for": "sizing how many floors of a podium/tower are needed for required parking; see condo_and_parking.gross_parking_area_per_space_used_in_tool for its bay/aisle breakdown" },
+    "net_to_gross_factor": { "default": 0.8, "used_for": "the share of a floor's legally-defined GROSS area ('พื้นที่อาคาร', what FAR and the office parking ratio are measured against) that becomes NET sellable/usable area once corridors, cores, risers and walls are subtracted. Applied ONLY to the residential unit-count estimate (and what's derived from it - required parking spaces, EIA unit-count trigger) - never to the gross floor-area figures the law itself defines and measures FAR/the office area-based parking ratio against. A new concept this session; not previously modeled at all (unit counts were derived straight from gross floor area, silently overestimating how many units actually fit)." }
   },
 
   "open_space_checks_summary": {

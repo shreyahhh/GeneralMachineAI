@@ -1,6 +1,12 @@
 import type { Feature, Polygon } from 'geojson';
 import { SAMPLE_PLOT, ROAD_FACING_EDGE_INDICES } from './data/samplePlot';
-import { SITE, FLOOR_TO_FLOOR_M, PARKING } from './rules/constants';
+import {
+  SITE,
+  DEFAULT_FLOOR_TO_FLOOR_M,
+  DEFAULT_UNIT_AREA_SQM,
+  DEFAULT_PARKING_AREA_PER_SPACE_SQM,
+  DEFAULT_NET_TO_GROSS_FACTOR,
+} from './rules/constants';
 import {
   computeMaxFloorArea,
   computeZoningOsr,
@@ -9,9 +15,9 @@ import {
   worstCaseOpenSpace,
   classifyBuilding,
   effectiveRoadSetback,
+  effectiveNeighborSetback,
   perimeterSetback,
   openingSetback,
-  allowedHeightByOppositeRoad,
   parkingSpacesRequired,
   officeParkingSpacesRequired,
   eiaRequired,
@@ -22,16 +28,27 @@ import {
   floorsFromFloorArea,
   shrinkToArea,
 } from './geometry/envelope';
+import { slopedHeightBands, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
 
-const ASSUMED_UNIT_AREA_SQM = 65;
 // Neighbor-edge setback tiers (perimeter >15m, opening >9m) both max out well
 // below any realistic tower height, so a conservative "assume tall" guess here
 // avoids a full footprint<->height fixed-point iteration for v1. Verified by
 // the scenario test asserting the resulting height does land above 15m.
 const ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M = 30;
-// Same bay (cited, ข้อ 86) + aisle-share (uncited assumption) breakdown used
-// in Design B - see docs/rules.json condo_and_parking.
-const PARKING_AREA_PER_SPACE_SQM = PARKING.bayAreaSqm + PARKING.assumedAisleShareSqm;
+
+export interface ScenarioAssumptions {
+  unitAreaSqm: number;
+  floorToFloorM: number;
+  parkingAreaPerSpaceSqm: number;
+  netToGrossFactor: number;
+}
+
+export const DEFAULT_ASSUMPTIONS: ScenarioAssumptions = {
+  unitAreaSqm: DEFAULT_UNIT_AREA_SQM,
+  floorToFloorM: DEFAULT_FLOOR_TO_FLOOR_M,
+  parkingAreaPerSpaceSqm: DEFAULT_PARKING_AREA_PER_SPACE_SQM,
+  netToGrossFactor: DEFAULT_NET_TO_GROSS_FACTOR,
+};
 
 export interface ChecklistItem {
   label: string;
@@ -54,6 +71,7 @@ export interface ScenarioResult {
   totalFloorAreaSqm: number;
   classification: ReturnType<typeof classifyBuilding>;
   maxAllowedHeightM: number;
+  heightBands: HeightBand[];
   openSpace: {
     zoning: ReturnType<typeof computeZoningOsr>;
     bylaw: ReturnType<typeof computeBylawOpenSpace>;
@@ -72,6 +90,7 @@ export interface ScenarioInput {
   roadFacingEdgeIndices: number[];
   roadRowWidthM: number;
   buildingType: BuildingType;
+  assumptions: ScenarioAssumptions;
 }
 
 export const DEFAULT_SCENARIO_INPUT: ScenarioInput = {
@@ -79,6 +98,7 @@ export const DEFAULT_SCENARIO_INPUT: ScenarioInput = {
   roadFacingEdgeIndices: ROAD_FACING_EDGE_INDICES,
   roadRowWidthM: SITE.roadRowWidthM,
   buildingType: 'residential',
+  assumptions: DEFAULT_ASSUMPTIONS,
 };
 
 /**
@@ -88,6 +108,7 @@ export const DEFAULT_SCENARIO_INPUT: ScenarioInput = {
  */
 export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT): ScenarioResult {
   const { plot, roadFacingEdgeIndices, roadRowWidthM, buildingType } = input;
+  const { unitAreaSqm, floorToFloorM, parkingAreaPerSpaceSqm, netToGrossFactor } = input.assumptions;
   const isResidential = buildingType === 'residential';
   const plotAreaSqm = polygonAreaSqm(plot);
   const road = { rowWidthM: roadRowWidthM };
@@ -100,9 +121,14 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   const ring = plot.geometry.coordinates[0];
   const edgeCount = ring.length - 1;
   const roadSetback = effectiveRoadSetback(road.rowWidthM, isHighRiseOrXlByFloorArea);
-  const neighborSetback = Math.max(
-    perimeterSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M, plotAreaSqm),
-    openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
+  // MR33 ข้อ 4 floors EVERY edge at 6m once high-rise/XL, not just road-facing
+  // ones - an earlier draft only applied the 6m floor via effectiveRoadSetback.
+  const neighborSetback = effectiveNeighborSetback(
+    Math.max(
+      perimeterSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M, plotAreaSqm),
+      openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
+    ),
+    isHighRiseOrXlByFloorArea
   );
   const setbacksByEdge = Array.from({ length: edgeCount }, (_, i) =>
     roadFacingEdgeIndices.includes(i) ? roadSetback : neighborSetback
@@ -134,11 +160,18 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   }
 
   const floors = floorsFromFloorArea(far.effectiveMaxFloorAreaSqm, footprintAreaSqm);
-  const heightM = floors * FLOOR_TO_FLOOR_M;
+  const heightM = floors * floorToFloorM;
   const totalFloorAreaSqm = floors * footprintAreaSqm;
 
   const classification = classifyBuilding(heightM, totalFloorAreaSqm, footprintAreaSqm);
-  const maxAllowedHeightM = allowedHeightByOppositeRoad(roadSetback + road.rowWidthM);
+  // bma_bylaw_2544 ข้อ 49 is a SLOPED constraint (height <= 2x distance to the
+  // opposite curb, evaluated at every point of the building), not one flat
+  // number - compute it as stepped bands rather than a single worst-case
+  // figure that then gets rendered as a flat-topped box blind to the slope.
+  const heightBands = footprint
+    ? slopedHeightBands(footprint, roadFacingEdgeIndices, roadSetback, road.rowWidthM, heightM)
+    : [];
+  const maxAllowedHeightM = worstBandCapHeightM(heightBands);
 
   // Net parking out of the FAR budget by reserving the bottom N floors of this
   // same slim footprint for parking, rather than leaving parking's location
@@ -152,29 +185,34 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   let requiredSpaces = 0;
   for (let pass = 0; pass < 2; pass++) {
     const upperFloorAreaAtPass = upperFloors * footprintAreaSqm;
+    // Net-to-gross applies ONLY to the unit-count estimate (and whatever is
+    // derived from unit count) - not to the gross floor area the law itself
+    // defines and measures FAR/the office area-based parking ratio against.
+    const netUpperFloorAreaAtPass = upperFloorAreaAtPass * netToGrossFactor;
     requiredSpaces = isResidential
       ? parkingSpacesRequired(
-          Array.from({ length: Math.floor(upperFloorAreaAtPass / ASSUMED_UNIT_AREA_SQM) }, () => ({
-            areaSqm: ASSUMED_UNIT_AREA_SQM,
+          Array.from({ length: Math.floor(netUpperFloorAreaAtPass / unitAreaSqm) }, () => ({
+            areaSqm: unitAreaSqm,
           }))
         )
       : officeParkingSpacesRequired(upperFloorAreaAtPass);
-    const neededParkingAreaSqm = requiredSpaces * PARKING_AREA_PER_SPACE_SQM;
+    const neededParkingAreaSqm = requiredSpaces * parkingAreaPerSpaceSqm;
     parkingFloors = footprintAreaSqm > 0 ? Math.ceil(neededParkingAreaSqm / footprintAreaSqm) : 0;
     upperFloors = Math.max(0, floors - parkingFloors);
   }
   const providedParkingSpaces = footprintAreaSqm > 0
-    ? Math.floor((parkingFloors * footprintAreaSqm) / PARKING_AREA_PER_SPACE_SQM)
+    ? Math.floor((parkingFloors * footprintAreaSqm) / parkingAreaPerSpaceSqm)
     : 0;
   const parkingPass = providedParkingSpaces >= requiredSpaces;
   const upperFloorAreaSqm = upperFloors * footprintAreaSqm;
+  const netUpperFloorAreaSqm = upperFloorAreaSqm * netToGrossFactor;
 
   const zoningOsr = computeZoningOsr(totalFloorAreaSqm);
   const highRiseOsr = computeHighRiseOpenSpace(plotAreaSqm, isResidential, classification.isHighRiseOrXl);
   const worstOsr = worstCaseOpenSpace([zoningOsr, bylawOsr, highRiseOsr]);
   const providedOpenSpaceSqm = plotAreaSqm - footprintAreaSqm;
 
-  const estimatedUnits = isResidential ? Math.floor(upperFloorAreaSqm / ASSUMED_UNIT_AREA_SQM) : null;
+  const estimatedUnits = isResidential ? Math.floor(netUpperFloorAreaSqm / unitAreaSqm) : null;
   const eia = { required: isResidential ? eiaRequired(estimatedUnits!, upperFloorAreaSqm) : null };
 
   const openSpacePercent = isResidential
@@ -194,20 +232,20 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
       detail: 'zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52; mr33_2535 ข้อ 6',
     },
     {
-      label: `Height: ${heightM.toFixed(1)} / ${maxAllowedHeightM.toFixed(0)} m allowed by opposite-road rule`,
+      label: `Height: ${heightM.toFixed(1)} / ${maxAllowedHeightM === Infinity ? '∞' : maxAllowedHeightM.toFixed(0)} m allowed, worst point of ${heightBands.length}-band sloped opposite-road envelope`,
       pass: heightM <= maxAllowedHeightM,
-      detail: 'bma_bylaw_2544 ข้อ 49; floor-to-floor assumes mr55_2543 ข้อ 22 (2.6m cited min. clear height) + 0.6m structural/MEP allowance (assumption)',
+      detail: `bma_bylaw_2544 ข้อ 49 (height <= 2x distance to the opposite curb, evaluated per point, not one flat number); floor-to-floor is a ${floorToFloorM}m design assumption (editable) - legal minimum is ${isResidential ? '2.60m' : '3.00m'} floor-to-floor, mr55_2543 ข้อ 22`,
     },
     isResidential
       ? {
           label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required for ~${estimatedUnits} estimated units`,
           pass: parkingPass,
-          detail: 'bma_bylaw_2544 ข้อ 83(3), 84(3) - 1 space per unit (unit >=60 sqm); sizing assumes 12 sqm cited bay (ข้อ 86) + 18 sqm uncited aisle allowance per space',
+          detail: `bma_bylaw_2544 ข้อ 83(3), 84(3) - 1 space per unit (unit >=60 sqm); unit size ${unitAreaSqm} sqm and ${parkingAreaPerSpaceSqm} sqm/space are editable assumptions (ข้อ 86 cites only the 12 sqm bay itself)`,
         }
       : {
           label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required (office, area-based)`,
           pass: parkingPass,
-          detail: 'bma_bylaw_2544 ข้อ 83(6), 84(6) - 1 space per 60 sqm of office floor area; sizing assumes 12 sqm cited bay (ข้อ 86) + 18 sqm uncited aisle allowance per space',
+          detail: `bma_bylaw_2544 ข้อ 83(6), 84(6) - 1 space per 60 sqm of office floor area; ${parkingAreaPerSpaceSqm} sqm/space is an editable assumption (ข้อ 86 cites only the 12 sqm bay itself)`,
         },
     isResidential
       ? {
@@ -237,6 +275,7 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
     totalFloorAreaSqm,
     classification,
     maxAllowedHeightM,
+    heightBands,
     openSpace: {
       zoning: zoningOsr,
       bylaw: bylawOsr,

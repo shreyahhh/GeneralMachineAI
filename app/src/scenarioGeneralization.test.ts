@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { evaluateScenario } from './scenario';
+import { evaluateScenario, DEFAULT_ASSUMPTIONS } from './scenario';
 import { evaluatePodiumTowerScenario } from './scenarioB';
 import { polygonAreaSqm } from './geometry/envelope';
 import { bylawRoadSetback } from './rules/engine';
@@ -19,6 +19,7 @@ describe('pipeline generalizes to a different plot shape and road width', () => 
     roadFacingEdgeIndices: CORNER_ROAD_FACING_EDGE_INDICES,
     roadRowWidthM: 12,
     buildingType: 'residential' as const,
+    assumptions: DEFAULT_ASSUMPTIONS,
   };
 
   it('Design A: a 12m road puts this plot in the MR33 10-18m frontage tier', () => {

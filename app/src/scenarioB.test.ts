@@ -39,4 +39,9 @@ describe('evaluatePodiumTowerScenario (Design B - podium + tower)', () => {
     expect(r.openSpace.providedAtGradeSqm).toBeGreaterThanOrEqual(r.openSpace.requiredSqm);
     expect(r.openSpace.pass).toBe(true);
   });
+
+  it('produces sloped height bands for both podium and tower instead of one flat number', () => {
+    expect(r.podiumHeightBands.length).toBeGreaterThan(0);
+    expect(r.towerHeightBands.length).toBeGreaterThan(0);
+  });
 });

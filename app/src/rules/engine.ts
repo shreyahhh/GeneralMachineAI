@@ -157,6 +157,16 @@ export function perimeterSetback(heightM: number, buildingAreaSqm: number): numb
   return large.minDistanceM;
 }
 
+// MR33 ข้อ 4: once a building is high-rise/XL, EVERY outer edge - not just
+// the ones facing a public road - must sit >=6m from "เขตที่ดินของผู้อื่นหรือ
+// ถนนสาธารณะ" (a neighboring property line OR a public road). An earlier
+// draft only applied this floor to road-facing edges via effectiveRoadSetback
+// and left neighbor-facing edges governed solely by the ordinary Bylaw
+// perimeter/opening setbacks, which can be smaller than 6m - a real bug.
+export function effectiveNeighborSetback(ordinaryNeighborSetbackM: number, isHighRiseOrXl: boolean): number {
+  return isHighRiseOrXl ? Math.max(ordinaryNeighborSetbackM, MR33.highRiseSetbackM) : ordinaryNeighborSetbackM;
+}
+
 export function allowedHeightByOppositeRoad(distanceToOppositeCurbM: number): number {
   return 2 * distanceToOppositeCurbM;
 }

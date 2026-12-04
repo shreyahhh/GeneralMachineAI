@@ -6,24 +6,19 @@ import {
   computeHighRiseOpenSpace,
   worstCaseOpenSpace,
   effectiveRoadSetback,
+  effectiveNeighborSetback,
   perimeterSetback,
   openingSetback,
-  allowedHeightByOppositeRoad,
   parkingSpacesRequired,
   officeParkingSpacesRequired,
   eiaRequired,
 } from './rules/engine';
 import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorArea } from './geometry/envelope';
+import { slopedHeightBands, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
 import type { ChecklistItem, ScenarioInput } from './scenario';
 import { DEFAULT_SCENARIO_INPUT } from './scenario';
-import { FLOOR_TO_FLOOR_M, PARKING } from './rules/constants';
 
-const ASSUMED_UNIT_AREA_SQM = 65;
 const ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M = 30;
-// Bay area is cited (bma_bylaw_2544 ข้อ 86); the aisle/circulation share is an
-// uncited industry rule-of-thumb - see docs/rules.json condo_and_parking for
-// the breakdown. Used here only to size the podium footprint.
-const PARKING_AREA_PER_SPACE_SQM = PARKING.bayAreaSqm + PARKING.assumedAisleShareSqm;
 const TOWER_TO_PODIUM_FOOTPRINT_RATIO = 0.6;
 
 export interface PodiumTowerResult {
@@ -42,6 +37,8 @@ export interface PodiumTowerResult {
   residentialFloorAreaSqm: number;
   totalFloorAreaSqm: number;
   maxAllowedHeightM: number;
+  podiumHeightBands: HeightBand[];
+  towerHeightBands: HeightBand[];
   openSpace: { requiredSqm: number; providedAtGradeSqm: number; pass: boolean };
   parking: { requiredSpaces: number; providedSpaces: number; estimatedUnits: number | null; pass: boolean };
   eia: { required: boolean | null };
@@ -61,6 +58,7 @@ export function evaluatePodiumTowerScenario(
   input: ScenarioInput = DEFAULT_SCENARIO_INPUT
 ): PodiumTowerResult {
   const { plot, roadFacingEdgeIndices, roadRowWidthM, buildingType } = input;
+  const { unitAreaSqm, floorToFloorM, parkingAreaPerSpaceSqm, netToGrossFactor } = input.assumptions;
   const isResidential = buildingType === 'residential';
   const plotAreaSqm = polygonAreaSqm(plot);
   const road = { rowWidthM: roadRowWidthM };
@@ -71,9 +69,12 @@ export function evaluatePodiumTowerScenario(
   const ring = plot.geometry.coordinates[0];
   const edgeCount = ring.length - 1;
   const roadSetback = effectiveRoadSetback(road.rowWidthM, isHighRiseOrXlByFloorArea);
-  const neighborSetback = Math.max(
-    perimeterSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M, plotAreaSqm),
-    openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
+  const neighborSetback = effectiveNeighborSetback(
+    Math.max(
+      perimeterSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M, plotAreaSqm),
+      openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
+    ),
+    isHighRiseOrXlByFloorArea
   );
   const setbacksByEdge = Array.from({ length: edgeCount }, (_, i) =>
     roadFacingEdgeIndices.includes(i) ? roadSetback : neighborSetback
@@ -117,32 +118,53 @@ export function evaluatePodiumTowerScenario(
   let parkingFloorAreaSqm = 0;
   let requiredSpaces = 0;
   for (let pass = 0; pass < 2; pass++) {
+    // Net-to-gross applies ONLY to the unit-count estimate, not to the gross
+    // floor area the law itself defines and measures FAR/parking ratio against.
+    const netUpperFloorAreaSqm = upperFloorAreaSqm * netToGrossFactor;
     requiredSpaces = isResidential
       ? parkingSpacesRequired(
-          Array.from({ length: Math.floor(upperFloorAreaSqm / ASSUMED_UNIT_AREA_SQM) }, () => ({
-            areaSqm: ASSUMED_UNIT_AREA_SQM,
+          Array.from({ length: Math.floor(netUpperFloorAreaSqm / unitAreaSqm) }, () => ({
+            areaSqm: unitAreaSqm,
           }))
         )
       : officeParkingSpacesRequired(upperFloorAreaSqm);
-    const neededParkingAreaSqm = requiredSpaces * PARKING_AREA_PER_SPACE_SQM;
+    const neededParkingAreaSqm = requiredSpaces * parkingAreaPerSpaceSqm;
     podiumFloors = podiumFootprintAreaSqm > 0 ? Math.ceil(neededParkingAreaSqm / podiumFootprintAreaSqm) : 0;
     parkingFloorAreaSqm = podiumFloors * podiumFootprintAreaSqm;
     upperFloorAreaSqm = Math.max(0, far.effectiveMaxFloorAreaSqm - parkingFloorAreaSqm);
   }
   const providedParkingSpaces = podiumFootprintAreaSqm > 0
-    ? Math.floor((podiumFloors * podiumFootprintAreaSqm) / PARKING_AREA_PER_SPACE_SQM)
+    ? Math.floor((podiumFloors * podiumFootprintAreaSqm) / parkingAreaPerSpaceSqm)
     : 0;
 
   const towerFloors = floorsFromFloorArea(upperFloorAreaSqm, towerFootprintAreaSqm);
-  const towerHeightM = towerFloors * FLOOR_TO_FLOOR_M;
-  const podiumHeightM = podiumFloors * FLOOR_TO_FLOOR_M;
+  const towerHeightM = towerFloors * floorToFloorM;
+  const podiumHeightM = podiumFloors * floorToFloorM;
   const totalHeightM = podiumHeightM + towerHeightM;
 
   const actualUpperFloorAreaSqm = towerFloors * towerFootprintAreaSqm;
   const totalFloorAreaSqm = parkingFloorAreaSqm + actualUpperFloorAreaSqm;
-  const estimatedUnits = isResidential ? Math.floor(actualUpperFloorAreaSqm / ASSUMED_UNIT_AREA_SQM) : null;
+  const estimatedUnits = isResidential
+    ? Math.floor((actualUpperFloorAreaSqm * netToGrossFactor) / unitAreaSqm)
+    : null;
 
-  const maxAllowedHeightM = allowedHeightByOppositeRoad(roadSetback + road.rowWidthM);
+  // ข้อ 49 is sloped, evaluated per point - apply it to both volumes
+  // independently: the podium against its own height, and the tower against
+  // its absolute height from ground (podium + tower stacked), since that's
+  // the real height "at that point" once the tower sits on the podium.
+  // Evaluating them independently (rather than modeling how the tower's
+  // further-back position would relax ITS OWN cap further) is conservative,
+  // not under-restrictive - a reasonable scoped approximation, not a guess.
+  const podiumHeightBands = podiumFootprint
+    ? slopedHeightBands(podiumFootprint, roadFacingEdgeIndices, roadSetback, road.rowWidthM, podiumHeightM)
+    : [];
+  const towerHeightBands = towerFootprint
+    ? slopedHeightBands(towerFootprint, roadFacingEdgeIndices, roadSetback, road.rowWidthM, totalHeightM)
+    : [];
+  const podiumCapM = worstBandCapHeightM(podiumHeightBands);
+  const towerCapM = worstBandCapHeightM(towerHeightBands);
+  const maxAllowedHeightM = Math.min(podiumCapM, towerCapM);
+  const heightPass = podiumHeightM <= podiumCapM && totalHeightM <= towerCapM;
   const eia = { required: isResidential ? eiaRequired(estimatedUnits!, actualUpperFloorAreaSqm) : null };
 
   const openSpacePass = providedOpenSpaceAtGradeSqm >= requiredOpenSpaceSqm;
@@ -164,20 +186,20 @@ export function evaluatePodiumTowerScenario(
       detail: 'zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52; mr33_2535 ข้อ 6 - the bigger podium footprint costs ground-level open space vs. Design A',
     },
     {
-      label: `Height: ${totalHeightM.toFixed(1)} / ${maxAllowedHeightM.toFixed(0)} m allowed by opposite-road rule`,
-      pass: totalHeightM <= maxAllowedHeightM,
-      detail: 'bma_bylaw_2544 ข้อ 49; floor-to-floor assumes mr55_2543 ข้อ 22 (2.6m cited min. clear height) + 0.6m structural/MEP allowance (assumption)',
+      label: `Height: podium ${podiumHeightM.toFixed(1)}/${podiumCapM === Infinity ? '∞' : podiumCapM.toFixed(0)}m, tower top ${totalHeightM.toFixed(1)}/${towerCapM === Infinity ? '∞' : towerCapM.toFixed(0)}m vs sloped opposite-road envelope`,
+      pass: heightPass,
+      detail: `bma_bylaw_2544 ข้อ 49 (height <= 2x distance to the opposite curb, evaluated per point, not one flat number); floor-to-floor is a ${floorToFloorM}m design assumption (editable) - legal minimum is ${isResidential ? '2.60m' : '3.00m'} floor-to-floor, mr55_2543 ข้อ 22`,
     },
     isResidential
       ? {
           label: `Parking: ${providedParkingSpaces} spaces provided across ${podiumFloors} podium floors vs ${requiredSpaces} required`,
           pass: parkingPass,
-          detail: 'bma_bylaw_2544 ข้อ 83(3), 84(3); podium sizing assumes 12 sqm cited bay (ข้อ 86) + 18 sqm uncited aisle allowance per space',
+          detail: `bma_bylaw_2544 ข้อ 83(3), 84(3); unit size ${unitAreaSqm} sqm and ${parkingAreaPerSpaceSqm} sqm/space are editable assumptions (ข้อ 86 cites only the 12 sqm bay itself)`,
         }
       : {
           label: `Parking: ${providedParkingSpaces} spaces provided across ${podiumFloors} podium floors vs ${requiredSpaces} required (office, area-based)`,
           pass: parkingPass,
-          detail: 'bma_bylaw_2544 ข้อ 83(6), 84(6) - 1 space per 60 sqm office floor area; podium sizing assumes 12 sqm cited bay (ข้อ 86) + 18 sqm uncited aisle allowance per space',
+          detail: `bma_bylaw_2544 ข้อ 83(6), 84(6) - 1 space per 60 sqm office floor area; ${parkingAreaPerSpaceSqm} sqm/space is an editable assumption (ข้อ 86 cites only the 12 sqm bay itself)`,
         },
     isResidential
       ? {
@@ -210,6 +232,8 @@ export function evaluatePodiumTowerScenario(
     residentialFloorAreaSqm: actualUpperFloorAreaSqm,
     totalFloorAreaSqm,
     maxAllowedHeightM,
+    podiumHeightBands,
+    towerHeightBands,
     openSpace: { requiredSqm: requiredOpenSpaceSqm, providedAtGradeSqm: providedOpenSpaceAtGradeSqm, pass: openSpacePass },
     parking: { requiredSpaces, providedSpaces: providedParkingSpaces, estimatedUnits, pass: parkingPass },
     eia,

@@ -191,3 +191,31 @@ body,
   opacity: 0.5;
   cursor: default;
 }
+
+.assumption-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.assumption-row label {
+  flex: 1;
+  color: #d0d5db;
+}
+
+.assumption-row input[type='number'] {
+  width: 80px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  color: #f0f0f0;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.assumption-row span {
+  color: #9aa5b1;
+  font-size: 11px;
+  width: 90px;
+}

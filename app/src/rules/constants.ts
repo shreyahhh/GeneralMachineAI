@@ -84,18 +84,43 @@ export const PARKING = {
   officeTriggerFloorAreaSqm: 300,
 } as const;
 
+// Design default for the editable "parking area per space" input (App.tsx) -
+// bayAreaSqm (cited, ข้อ 86) + assumedAisleShareSqm (NOT cited, see above).
+export const DEFAULT_PARKING_AREA_PER_SPACE_SQM = PARKING.bayAreaSqm + PARKING.assumedAisleShareSqm;
+
+// Design default for the editable "unit size" input (App.tsx) - not cited to
+// any clause; a plausible 1-2BR Bangkok condo unit size used only to turn a
+// floor-area budget into an estimated unit count for parking/EIA purposes.
+export const DEFAULT_UNIT_AREA_SQM = 65;
+
+// Design default for the editable "net-to-gross factor" input (App.tsx) - the
+// share of a floor's GROSS area (the legally-defined "พื้นที่อาคาร" used for
+// FAR/parking-ratio math) that ends up as NET sellable/usable unit area once
+// corridors, cores, risers and walls are subtracted. Not cited to any clause;
+// a typical mid-to-high-rise Bangkok residential figure. Applied ONLY when
+// estimating unit count (and the EIA/parking-count math derived from it) -
+// never to the gross floor-area figures the law itself defines and measures
+// FAR/parking ratios against.
+export const DEFAULT_NET_TO_GROSS_FACTOR = 0.8;
+
 export const MIN_ROOM_HEIGHT = {
-  // mr55_2543 ข้อ 22 - legal minimum CLEAR floor-to-floor height by room use.
-  // A verified citation, not an assumption. Residential value used below.
-  residentialClearHeightM: 2.6,
+  // mr55_2543 ข้อ 22 - legal minimum vertical clearance by room use. The
+  // clause's own closing line says "ระยะดิ่งตามวรรคหนึ่งให้วัดจากพื้นถึงพื้น"
+  // (measured FLOOR TO FLOOR) - this is already a complete floor-to-floor
+  // figure, not a clear-ceiling-height-excluding-slab figure. An earlier
+  // draft wrongly added a further ~0.6m "structural/MEP" allowance on top of
+  // it, double-counting what the clause already includes. Corrected.
+  residentialFloorToFloorM: 2.6,
+  officeFloorToFloorM: 3.0, // same clause, same table, row 2 ("สำนักงาน")
 } as const;
 
-// 2.60m cited legal minimum (MIN_ROOM_HEIGHT.residentialClearHeightM) plus a
-// ~0.6m allowance for slab/beam depth and MEP space above the ceiling - a
-// typical construction figure for a Bangkok residential tower, NOT itself
-// cited to a specific clause. See docs/rules.json minimum_room_height.
-export const ASSUMED_STRUCTURAL_MEP_ALLOWANCE_M = 0.6;
-export const FLOOR_TO_FLOOR_M = MIN_ROOM_HEIGHT.residentialClearHeightM + ASSUMED_STRUCTURAL_MEP_ALLOWANCE_M;
+// Design default for the editable "floor-to-floor height" input (App.tsx) -
+// a design assumption, not a decomposition of the cited legal minimum above.
+// It happens to exceed both legal minimums (2.6/3.0m), which is realistic -
+// real towers build taller than the bare legal minimum - but the tool does
+// NOT compute it as "minimum + allowance"; it's a single assumed value the
+// user can edit, with the cited minimum shown alongside it for reference.
+export const DEFAULT_FLOOR_TO_FLOOR_M = 3.2;
 
 export const EIA_TRIGGER = {
   // Notification of Ministry of Natural Resources and Environment B.E. 2561

@@ -8,6 +8,7 @@ import {
   classifyBuilding,
   bylawRoadSetback,
   effectiveRoadSetback,
+  effectiveNeighborSetback,
   openingSetback,
   perimeterSetback,
   allowedHeightByOppositeRoad,
@@ -100,6 +101,16 @@ describe('effectiveRoadSetback', () => {
   it('uses the larger of the ordinary and high-rise-specific setback', () => {
     expect(effectiveRoadSetback(73.37, false)).toBe(2);
     expect(effectiveRoadSetback(73.37, true)).toBe(6);
+  });
+});
+
+describe('effectiveNeighborSetback', () => {
+  it('MR33 ข้อ 4 floors every edge (not just road-facing ones) at 6m once high-rise/XL', () => {
+    // a neighbor edge's ordinary setback (perimeter/opening) is often <6m -
+    // the high-rise floor must still raise it to 6m, same as a road edge does.
+    expect(effectiveNeighborSetback(3, false)).toBe(3);
+    expect(effectiveNeighborSetback(3, true)).toBe(6);
+    expect(effectiveNeighborSetback(8, true)).toBe(8); // already above the 6m floor
   });
 });
 
