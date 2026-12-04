@@ -106,6 +106,46 @@ export function insetPolygonUniform(
   return insetPolygonVariable(polygon, new Array(edgeCount).fill(setbackM));
 }
 
+/**
+ * Shrinks a polygon with an additional UNIFORM inward buffer (on top of whatever
+ * setback-inset it already is) until its area is close to `targetAreaSqm`, via
+ * binary search on the buffer distance. Used when the setback-compliant footprint
+ * is still too large to leave the required open space on a small/tight plot -
+ * the real-world move is a slimmer footprint with more floors, not a code violation.
+ * Returns the original polygon unchanged if it is already at or under the target.
+ */
+export function shrinkToArea(
+  polygon: Feature<Polygon>,
+  targetAreaSqm: number,
+  maxIterations = 25
+): Feature<Polygon> | null {
+  const currentArea = polygonAreaSqm(polygon);
+  if (currentArea <= targetAreaSqm) return polygon;
+
+  let lo = 0;
+  let hi = Math.sqrt(currentArea); // generous upper bound on extra shrink distance (m)
+  let best: Feature<Polygon> | null = polygon;
+
+  for (let i = 0; i < maxIterations; i++) {
+    const mid = (lo + hi) / 2;
+    const candidate = turf.buffer(polygon, -mid / 1000, { units: 'kilometers' }) as
+      | Feature<Polygon>
+      | null;
+    const area = candidate ? polygonAreaSqm(candidate) : 0;
+
+    if (!candidate || area === 0) {
+      hi = mid; // shrunk too far already
+      continue;
+    }
+    best = candidate;
+    if (Math.abs(area - targetAreaSqm) / targetAreaSqm < 0.01) break;
+    if (area > targetAreaSqm) lo = mid;
+    else hi = mid;
+  }
+
+  return best;
+}
+
 export function maxFloorsForHeight(allowedHeightM: number, floorToFloorM = 3.2): number {
   return Math.max(0, Math.floor(allowedHeightM / floorToFloorM));
 }
