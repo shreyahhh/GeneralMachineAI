@@ -392,7 +392,8 @@
     "eia_trigger": {
       "source": "ประกาศกระทรวงทรัพยากรธรรมชาติและสิ่งแวดล้อม พ.ศ. 2561",
       "trigger": "condo (อาคารอยู่อาศัยรวม) with >=80 units OR >=4,000 sqm usable floor area",
-      "effect": "triggers a mandatory Environmental Impact Assessment filing as part of the approval process - does NOT change the buildable envelope. Show as a checklist/approval-process flag only."
+      "effect": "triggers a mandatory Environmental Impact Assessment filing as part of the approval process - does NOT change the buildable envelope. Show as a checklist/approval-process flag only.",
+      "office_building_eia_research_note": "Specifically searched (2026-12-04) for a standalone office-building EIA trigger, since the tool now models an Office building type. Found a newer MONRE notification (reported effective 2025-08-01 per a law-firm alert, bakermckenzie.com - the alert's own page content could not be fetched directly to pull a verbatim quote/gazette citation, only its search-result synopsis) covering commercial projects: department stores/shopping malls/home-improvement retail >=10,000 sqm OR >=23m height, AND mixed-use buildings that combine office space WITH one of those retail categories. Nothing found lists a STANDALONE office building (no retail component) as its own EIA-triggering category. Conclusion: still no citable EIA threshold for a pure office building - the tool correctly continues to say so explicitly in its checklist rather than apply the condo or mixed-use-retail thresholds to it. Treat this as a documented negative research result, not a gap left unexamined."
     },
     "far_bonus_system": {
       "source": "zoning_plan_2556, ข้อ ๕๑-๕๗",
