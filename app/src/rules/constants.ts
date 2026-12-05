@@ -128,7 +128,44 @@ export const EIA_TRIGGER = {
   minFloorAreaSqm: 4000,
 } as const;
 
-export const FAR_BONUS_CAP_PERCENT = 20; // zoning_plan_2556 ข้อ 51-57, optional, stacked, capped
+// zoning_plan_2556 ข้อ 51-57 - optional incentive FAR bonuses, each opt-in and
+// off by default (docs/rules.json's far_bonus_system). Every category is
+// individually capped at FAR_BONUS_CAP_PERCENT of the plot's base zoning FAR
+// entitlement, and the STACKED total across every selected category is also
+// capped at the same FAR_BONUS_CAP_PERCENT - not each category's cap summed,
+// since the clause caps the combined bonus, not each source independently.
+export const FAR_BONUS_CAP_PERCENT = 20;
+
+export const FAR_BONUS = {
+  // ข้อ 52 - affordable/existing-resident housing: bonus floor area <= 4x the
+  // affordable floor area actually provided.
+  affordableHousingMultiplier: 4,
+  // ข้อ 53 - public open space/plaza: bonus floor area <= 5x the public space
+  // provided. Only available in zones Y.8-Y.10 and พ.2-พ.5 (docs/rules.json) -
+  // this tool's site is Y.8, so it's offered; a different zone would need its
+  // own zone check before offering this checkbox.
+  publicOpenSpaceMultiplier: 5,
+  publicOpenSpaceEligibleZones: ['Y.8', 'Y.9', 'Y.10', 'พ.2', 'พ.3', 'พ.4', 'พ.5'],
+  // ข้อ 54 - transit-area public parking: bonus floor area <= 30 sqm per
+  // extra car space provided, near a named BTS/MRT station only (not
+  // geometrically checkable here - left to the user to confirm before
+  // opting in, same as the other site-specific judgment calls this tool
+  // already surfaces rather than silently assumes).
+  transitParkingSqmPerSpace: 30,
+  // ข้อ 55 - stormwater retention: >=1 cbm retained per 50 sqm of plot area
+  // unlocks the bonus. docs/rules.json's sourcing didn't resolve a finer
+  // scaling curve above that threshold (only "based on >=1 cbm/50 sqm, up to
+  // +20%") - modeled here as a threshold-gated bonus at the full cap once
+  // met, an explicit judgment call pending a finer-grained source.
+  waterRetentionCbmPer50Sqm: 1,
+  // ข้อ 56 - green-building certification, tiered +5% to +20% by level. The
+  // exact tier-name-to-percent table wasn't re-verified for this feature (the
+  // primary source wasn't re-read), so this exposes the documented RANGE as
+  // a direct percent input rather than fabricating named tiers (e.g.
+  // "Gold" = X%) without a citation backing the mapping.
+  greenBuildingMinPercent: 5,
+  greenBuildingMaxPercent: 20,
+} as const;
 
 // Design C (Courtyard/L-block) massing assumption: how deep the perimeter
 // block is, i.e. how far in from the outer footprint edge the courtyard void

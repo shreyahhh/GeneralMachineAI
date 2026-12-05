@@ -7,6 +7,8 @@ import {
   BYLAW_PERIMETER_SETBACK,
   PARKING,
   EIA_TRIGGER,
+  FAR_BONUS,
+  FAR_BONUS_CAP_PERCENT,
 } from './constants';
 
 export interface RoadFrontage {
@@ -15,14 +17,121 @@ export interface RoadFrontage {
 
 export interface FarResult {
   zoningMaxFloorAreaSqm: number;
+  farBonus: FarBonusResult;
   mr33FrontageCapSqm: number | null;
   mr33FarCeilingSqm: number;
   effectiveMaxFloorAreaSqm: number;
   bindingConstraint: 'zoning_far' | 'mr33_frontage_cap' | 'mr33_far_ceiling';
 }
 
-export function computeMaxFloorArea(plotAreaSqm: number, road: RoadFrontage): FarResult {
+export interface FarBonusInputs {
+  affordableHousing?: { enabled: boolean; areaProvidedSqm: number };
+  publicOpenSpace?: { enabled: boolean; areaProvidedSqm: number };
+  transitParking?: { enabled: boolean; extraSpacesProvided: number };
+  waterRetention?: { enabled: boolean; retentionProvidedCbm: number };
+  greenBuilding?: { enabled: boolean; bonusPercent: number };
+}
+
+export interface FarBonusItem {
+  key: 'affordableHousing' | 'publicOpenSpace' | 'transitParking' | 'waterRetention' | 'greenBuilding';
+  label: string;
+  clause: string;
+  bonusAreaSqm: number;
+}
+
+export interface FarBonusResult {
+  items: FarBonusItem[];
+  /** Stacked bonus, already capped at FAR_BONUS_CAP_PERCENT of baseZoningFloorAreaSqm. */
+  totalBonusAreaSqm: number;
+  totalBonusPercent: number;
+}
+
+/**
+ * zoning_plan_2556 ข้อ 51-57: optional, opt-in, off-by-default FAR bonuses,
+ * each citing its own clause. Every category is individually capped at
+ * FAR_BONUS_CAP_PERCENT of the plot's base zoning entitlement (each clause's
+ * own "up to +20%" language), and the combined stacked total is ALSO capped
+ * at FAR_BONUS_CAP_PERCENT (the clause set's own stacking cap) - so selecting
+ * several at once can't exceed the single +20% ceiling the law actually
+ * allows. All inputs default to disabled; calling this with no inputs at all
+ * (every existing caller before this feature existed) returns a zero bonus,
+ * changing nothing about any previously-computed FAR number.
+ */
+export function computeFarBonus(
+  baseZoningFloorAreaSqm: number,
+  plotAreaSqm: number,
+  inputs: FarBonusInputs = {}
+): FarBonusResult {
+  const perCategoryCapSqm = baseZoningFloorAreaSqm * (FAR_BONUS_CAP_PERCENT / 100);
+  const items: FarBonusItem[] = [];
+
+  if (inputs.affordableHousing?.enabled) {
+    const rawSqm = Math.max(0, inputs.affordableHousing.areaProvidedSqm) * FAR_BONUS.affordableHousingMultiplier;
+    items.push({
+      key: 'affordableHousing',
+      label: 'Affordable / existing-resident housing provided',
+      clause: 'zoning_plan_2556 ข้อ 52',
+      bonusAreaSqm: Math.min(rawSqm, perCategoryCapSqm),
+    });
+  }
+  if (inputs.publicOpenSpace?.enabled) {
+    const rawSqm = Math.max(0, inputs.publicOpenSpace.areaProvidedSqm) * FAR_BONUS.publicOpenSpaceMultiplier;
+    items.push({
+      key: 'publicOpenSpace',
+      label: 'Public open space / plaza provided',
+      clause: 'zoning_plan_2556 ข้อ 53 (Y.8-Y.10, พ.2-พ.5 only)',
+      bonusAreaSqm: Math.min(rawSqm, perCategoryCapSqm),
+    });
+  }
+  if (inputs.transitParking?.enabled) {
+    const rawSqm = Math.max(0, inputs.transitParking.extraSpacesProvided) * FAR_BONUS.transitParkingSqmPerSpace;
+    items.push({
+      key: 'transitParking',
+      label: 'Extra public parking near a named BTS/MRT station',
+      clause: 'zoning_plan_2556 ข้อ 54 (transit-area sites only)',
+      bonusAreaSqm: Math.min(rawSqm, perCategoryCapSqm),
+    });
+  }
+  if (inputs.waterRetention?.enabled) {
+    const requiredCbm = plotAreaSqm > 0 ? (plotAreaSqm / 50) * FAR_BONUS.waterRetentionCbmPer50Sqm : Infinity;
+    const meetsThreshold = Math.max(0, inputs.waterRetention.retentionProvidedCbm) >= requiredCbm;
+    items.push({
+      key: 'waterRetention',
+      label: 'Stormwater retention capacity provided',
+      clause: 'zoning_plan_2556 ข้อ 55',
+      bonusAreaSqm: meetsThreshold ? perCategoryCapSqm : 0,
+    });
+  }
+  if (inputs.greenBuilding?.enabled) {
+    const pct = Math.min(
+      FAR_BONUS.greenBuildingMaxPercent,
+      Math.max(FAR_BONUS.greenBuildingMinPercent, inputs.greenBuilding.bonusPercent)
+    );
+    items.push({
+      key: 'greenBuilding',
+      label: `Green-building certification (${pct}%)`,
+      clause: 'zoning_plan_2556 ข้อ 56',
+      bonusAreaSqm: Math.min(baseZoningFloorAreaSqm * (pct / 100), perCategoryCapSqm),
+    });
+  }
+
+  const rawTotalSqm = items.reduce((sum, item) => sum + item.bonusAreaSqm, 0);
+  const totalBonusAreaSqm = Math.min(rawTotalSqm, perCategoryCapSqm);
+  return {
+    items,
+    totalBonusAreaSqm,
+    totalBonusPercent: baseZoningFloorAreaSqm > 0 ? (totalBonusAreaSqm / baseZoningFloorAreaSqm) * 100 : 0,
+  };
+}
+
+export function computeMaxFloorArea(
+  plotAreaSqm: number,
+  road: RoadFrontage,
+  farBonusInputs?: FarBonusInputs
+): FarResult {
   const zoningMaxFloorAreaSqm = plotAreaSqm * ZONE_Y8.farMax;
+  const farBonus = computeFarBonus(zoningMaxFloorAreaSqm, plotAreaSqm, farBonusInputs);
+  const zoningMaxFloorAreaSqmWithBonus = zoningMaxFloorAreaSqm + farBonus.totalBonusAreaSqm;
   const mr33FarCeilingSqm = plotAreaSqm * MR33.farCeiling;
 
   // MR33's frontage gate (ข้อ 2) and 10:1 FAR ceiling (ข้อ 5) both apply ONLY
@@ -50,12 +159,13 @@ export function computeMaxFloorArea(plotAreaSqm: number, road: RoadFrontage): Fa
   // high-rise case. Realistic for the large majority of real developments
   // (which build well past 10,000 sqm once a plot is big enough to matter),
   // not airtight for every conceivable plot/footprint combination.
-  if (zoningMaxFloorAreaSqm < MR33.xlSingleOrTotalFloorAreaSqm) {
+  if (zoningMaxFloorAreaSqmWithBonus < MR33.xlSingleOrTotalFloorAreaSqm) {
     return {
       zoningMaxFloorAreaSqm,
+      farBonus,
       mr33FrontageCapSqm: null,
       mr33FarCeilingSqm,
-      effectiveMaxFloorAreaSqm: zoningMaxFloorAreaSqm,
+      effectiveMaxFloorAreaSqm: zoningMaxFloorAreaSqmWithBonus,
       bindingConstraint: 'zoning_far',
     };
   }
@@ -75,7 +185,7 @@ export function computeMaxFloorArea(plotAreaSqm: number, road: RoadFrontage): Fa
   }
 
   const candidates: Array<[FarResult['bindingConstraint'], number]> = [
-    ['zoning_far', zoningMaxFloorAreaSqm],
+    ['zoning_far', zoningMaxFloorAreaSqmWithBonus],
     ['mr33_far_ceiling', mr33FarCeilingSqm],
   ];
   if (mr33FrontageCapSqm !== null) candidates.push(['mr33_frontage_cap', mr33FrontageCapSqm]);
@@ -86,6 +196,7 @@ export function computeMaxFloorArea(plotAreaSqm: number, road: RoadFrontage): Fa
 
   return {
     zoningMaxFloorAreaSqm,
+    farBonus,
     mr33FrontageCapSqm,
     mr33FarCeilingSqm,
     effectiveMaxFloorAreaSqm,

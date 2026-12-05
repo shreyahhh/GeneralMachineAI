@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeMaxFloorArea,
+  computeFarBonus,
   computeZoningOsr,
   computeBylawOpenSpace,
   computeHighRiseOpenSpace,
@@ -58,6 +59,100 @@ describe('computeMaxFloorArea', () => {
     expect(r.mr33FrontageCapSqm).toBe(30000);
     expect(r.effectiveMaxFloorAreaSqm).toBe(30000);
     expect(r.bindingConstraint).toBe('mr33_frontage_cap');
+  });
+
+  it('is unaffected by the new optional FAR-bonus parameter when it is omitted (every pre-existing caller)', () => {
+    const withoutArg = computeMaxFloorArea(2000, { rowWidthM: 73.37 });
+    const withUndefined = computeMaxFloorArea(2000, { rowWidthM: 73.37 }, undefined);
+    expect(withoutArg.effectiveMaxFloorAreaSqm).toBe(withUndefined.effectiveMaxFloorAreaSqm);
+    expect(withoutArg.farBonus).toEqual({ items: [], totalBonusAreaSqm: 0, totalBonusPercent: 0 });
+  });
+
+  it('adds an opted-in bonus on top of the zoning entitlement', () => {
+    // plotAreaSqm=2000, FAR 6 -> base zoning 12,000 sqm. 500 sqm of affordable
+    // housing provided -> 4x bonus = 2000 sqm, well under the 20% cap (2400 sqm).
+    const r = computeMaxFloorArea(2000, { rowWidthM: 73.37 }, {
+      affordableHousing: { enabled: true, areaProvidedSqm: 500 },
+    });
+    expect(r.zoningMaxFloorAreaSqm).toBe(12000); // base figure unchanged
+    expect(r.farBonus.totalBonusAreaSqm).toBeCloseTo(2000, 5);
+    expect(r.effectiveMaxFloorAreaSqm).toBeCloseTo(14000, 5);
+  });
+});
+
+describe('computeFarBonus', () => {
+  const BASE_SQM = 10000; // round number for easy percent math
+  const PLOT_SQM = 2000;
+
+  it('returns no items and a zero bonus when every category is left disabled (the default)', () => {
+    const r = computeFarBonus(BASE_SQM, PLOT_SQM);
+    expect(r.items).toEqual([]);
+    expect(r.totalBonusAreaSqm).toBe(0);
+    expect(r.totalBonusPercent).toBe(0);
+  });
+
+  it('affordable housing: bonus area is 4x what was provided, under the cap', () => {
+    const r = computeFarBonus(BASE_SQM, PLOT_SQM, {
+      affordableHousing: { enabled: true, areaProvidedSqm: 100 },
+    });
+    expect(r.items).toHaveLength(1);
+    expect(r.items[0].bonusAreaSqm).toBeCloseTo(400, 5); // 4 x 100
+  });
+
+  it('affordable housing: a huge area provided is capped at 20% of base, not left uncapped', () => {
+    const r = computeFarBonus(BASE_SQM, PLOT_SQM, {
+      affordableHousing: { enabled: true, areaProvidedSqm: 100000 },
+    });
+    expect(r.items[0].bonusAreaSqm).toBeCloseTo(2000, 5); // 20% of 10,000
+  });
+
+  it('public open space: bonus area is 5x what was provided', () => {
+    const r = computeFarBonus(BASE_SQM, PLOT_SQM, {
+      publicOpenSpace: { enabled: true, areaProvidedSqm: 100 },
+    });
+    expect(r.items[0].bonusAreaSqm).toBeCloseTo(500, 5); // 5 x 100
+  });
+
+  it('transit parking: bonus area is 30 sqm per extra space provided', () => {
+    const r = computeFarBonus(BASE_SQM, PLOT_SQM, {
+      transitParking: { enabled: true, extraSpacesProvided: 10 },
+    });
+    expect(r.items[0].bonusAreaSqm).toBeCloseTo(300, 5); // 30 x 10
+  });
+
+  it('water retention: below the 1 cbm/50sqm threshold gets nothing, meeting it unlocks the full 20% cap', () => {
+    const requiredCbm = (PLOT_SQM / 50) * 1; // 40 cbm for a 2000 sqm plot
+    const short = computeFarBonus(BASE_SQM, PLOT_SQM, {
+      waterRetention: { enabled: true, retentionProvidedCbm: requiredCbm - 1 },
+    });
+    expect(short.items[0].bonusAreaSqm).toBe(0);
+
+    const met = computeFarBonus(BASE_SQM, PLOT_SQM, {
+      waterRetention: { enabled: true, retentionProvidedCbm: requiredCbm },
+    });
+    expect(met.items[0].bonusAreaSqm).toBeCloseTo(2000, 5); // the full 20% cap
+  });
+
+  it('green building: percent is clamped to the documented 5-20% range', () => {
+    const tooLow = computeFarBonus(BASE_SQM, PLOT_SQM, {
+      greenBuilding: { enabled: true, bonusPercent: 1 },
+    });
+    expect(tooLow.items[0].bonusAreaSqm).toBeCloseTo(500, 5); // clamped up to 5%
+
+    const tooHigh = computeFarBonus(BASE_SQM, PLOT_SQM, {
+      greenBuilding: { enabled: true, bonusPercent: 50 },
+    });
+    expect(tooHigh.items[0].bonusAreaSqm).toBeCloseTo(2000, 5); // clamped down to 20%
+  });
+
+  it('stacks multiple selected bonuses, but caps the STACKED total at 20% - not each category\'s own cap summed', () => {
+    const r = computeFarBonus(BASE_SQM, PLOT_SQM, {
+      affordableHousing: { enabled: true, areaProvidedSqm: 100000 }, // alone would hit the 20% cap
+      publicOpenSpace: { enabled: true, areaProvidedSqm: 100000 }, // alone would also hit the 20% cap
+    });
+    expect(r.items).toHaveLength(2);
+    expect(r.totalBonusAreaSqm).toBeCloseTo(2000, 5); // still just 20% of base, not 40%
+    expect(r.totalBonusPercent).toBeCloseTo(20, 5);
   });
 });
 

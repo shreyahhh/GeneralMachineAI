@@ -24,6 +24,7 @@ import {
   estimateResidentialUnits,
   fireTruckAccessSatisfied,
   solveParkingFloors,
+  type FarBonusInputs,
 } from './rules/engine';
 import {
   polygonAreaSqm,
@@ -49,6 +50,8 @@ export interface ScenarioAssumptions {
   floorToFloorM: number;
   parkingAreaPerSpaceSqm: number;
   netToGrossFactor: number;
+  /** Optional, opt-in FAR bonuses (zoning_plan_2556 ข้อ 51-57) - every category left undefined/disabled changes no number. */
+  farBonus?: FarBonusInputs;
 }
 
 export const DEFAULT_ASSUMPTIONS: ScenarioAssumptions = {
@@ -174,7 +177,7 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   const plotAreaSqm = polygonAreaSqm(plot);
   const road = { rowWidthM: roadRowWidthM };
 
-  const far = computeMaxFloorArea(plotAreaSqm, road);
+  const far = computeMaxFloorArea(plotAreaSqm, road, input.assumptions.farBonus);
   // XL status is decidable from floor area alone, before height is known -
   // FAR(6) x this plot size already clears the 10,000 sqm XL threshold.
   const isHighRiseOrXlByFloorArea = far.effectiveMaxFloorAreaSqm >= 10000;

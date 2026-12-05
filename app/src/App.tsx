@@ -5,7 +5,7 @@ import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from 'terra-draw
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
 import * as turf from '@turf/turf';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
-import { SITE, MIN_ROOM_HEIGHT } from './rules/constants';
+import { SITE, MIN_ROOM_HEIGHT, FAR_BONUS, FAR_BONUS_CAP_PERCENT } from './rules/constants';
 import {
   THROUGH_LOT_PLOT,
   MAIN_ROAD_FACING_EDGE_INDICES,
@@ -19,6 +19,7 @@ import {
   type BuildingType,
   type ScenarioAssumptions,
 } from './scenario';
+import type { FarBonusInputs } from './rules/engine';
 import { evaluatePodiumTowerScenario, type PodiumTowerResult } from './scenarioB';
 import { evaluateCourtyardScenario, type CourtyardResult } from './scenarioC';
 import { setEdgeLengthM } from './geometry/envelope';
@@ -231,7 +232,7 @@ function Aside({ summary, children }: { summary: string; children: ReactNode }) 
   );
 }
 
-type IconName = 'plot' | 'roads' | 'building' | 'tune' | 'layers' | 'checklist';
+type IconName = 'plot' | 'roads' | 'building' | 'tune' | 'layers' | 'checklist' | 'bonus';
 
 /** Small single-color line icons for section headers, in the spirit of Google
  * Maps' own panel (a plain wall of bold-caps text labels was part of what
@@ -294,6 +295,14 @@ function Icon({ name }: { name: IconName }) {
           <line x1="8" y1="15" x2="16" y2="15" strokeLinecap="round" />
         </svg>
       );
+    case 'bonus':
+      return (
+        <svg {...common} strokeWidth={1.8}>
+          <circle cx="12" cy="12" r="9" />
+          <line x1="12" y1="8" x2="12" y2="16" strokeLinecap="round" />
+          <line x1="8" y1="12" x2="16" y2="12" strokeLinecap="round" />
+        </svg>
+      );
   }
 }
 
@@ -312,7 +321,9 @@ function SectionHeading({ icon, children }: { icon: IconName; children: ReactNod
 // consider in the first place. The underlying calculation is robust to any
 // value regardless (see rules/engine.ts's solveParkingFloors and scenario.ts's
 // floor-count floor of 1), so this is a UX guardrail, not a correctness fix.
-const ASSUMPTION_BOUNDS: Record<keyof ScenarioAssumptions, { min: number; max: number }> = {
+type NumericAssumptionKey = Exclude<keyof ScenarioAssumptions, 'farBonus'>;
+
+const ASSUMPTION_BOUNDS: Record<NumericAssumptionKey, { min: number; max: number }> = {
   unitAreaSqm: { min: 15, max: 500 },
   floorToFloorM: { min: 2, max: 6 },
   parkingAreaPerSpaceSqm: { min: 10, max: 100 },
@@ -435,7 +446,7 @@ function App() {
     return value;
   };
 
-  const updateAssumption = <K extends keyof ScenarioAssumptions>(key: K, rawValue: string) => {
+  const updateAssumption = <K extends NumericAssumptionKey>(key: K, rawValue: string) => {
     // Ignore a momentarily-empty field (e.g. select-all-and-retype) rather
     // than committing Number('') === 0 - that briefly reset the whole design
     // to a degenerate 0-floor/0-unit state on every keystroke of a retype,
@@ -449,12 +460,24 @@ function App() {
   // Snaps an out-of-range assumption back to a sane bound once the user
   // leaves the field, rather than while they're still typing (which would
   // make it impossible to type a multi-digit number past the bound).
-  const clampAssumptionOnBlur = <K extends keyof ScenarioAssumptions>(key: K) => () => {
+  const clampAssumptionOnBlur = <K extends NumericAssumptionKey>(key: K) => () => {
     setAssumptions((prev) => {
       const { min, max } = ASSUMPTION_BOUNDS[key];
       const clamped = Math.min(max, Math.max(min, prev[key]));
       return clamped === prev[key] ? prev : { ...prev, [key]: clamped };
     });
+  };
+
+  // Merges a patch into one FAR-bonus category (e.g. toggling it on/off, or
+  // editing its magnitude input) without disturbing the other categories -
+  // every category defaults to disabled/undefined, so a design with no
+  // bonus input touched at all is byte-for-byte the same `farBonus:
+  // undefined` every pre-existing call site already relied on.
+  const updateFarBonus = <K extends keyof FarBonusInputs>(key: K, patch: Partial<NonNullable<FarBonusInputs[K]>>) => {
+    setAssumptions((prev) => ({
+      ...prev,
+      farBonus: { ...prev.farBonus, [key]: { ...prev.farBonus?.[key], ...patch } },
+    }));
   };
 
   const edges = useMemo(() => plotEdges(plot), [plot]);
@@ -1215,6 +1238,151 @@ function App() {
             <p className="note note-callout" style={{ marginTop: 10 }}>
               → ~{estimatedUnits} estimated units at these settings. Unit size and net-to-gross affect this
               line (and the parking/EIA checks below it) only - not the footprint, floors, or height.
+            </p>
+          )}
+        </section>
+
+        <section className="section">
+          <SectionHeading icon="bonus">FAR bonus (optional)</SectionHeading>
+          <p className="note" style={{ marginTop: 0 }}>
+            Opt-in incentive bonuses, all off by default - each stacks with the others but the combined total
+            is capped at +{FAR_BONUS_CAP_PERCENT}% of the base zoning entitlement. (zoning_plan_2556 ข้อ 51-57)
+          </p>
+
+          <div className="assumption-row">
+            <label>
+              <input
+                type="checkbox"
+                checked={assumptions.farBonus?.affordableHousing?.enabled ?? false}
+                onChange={(ev) => updateFarBonus('affordableHousing', { enabled: ev.target.checked })}
+              />
+              Affordable/existing-resident housing
+            </label>
+          </div>
+          {assumptions.farBonus?.affordableHousing?.enabled && (
+            <div className="assumption-row">
+              <label>Area provided</label>
+              <input
+                type="number"
+                min={0}
+                step={10}
+                value={assumptions.farBonus.affordableHousing.areaProvidedSqm ?? 0}
+                onChange={(ev) =>
+                  updateFarBonus('affordableHousing', { areaProvidedSqm: Number(ev.target.value) || 0 })
+                }
+              />
+              <span>sqm (4x bonus, ข้อ 52)</span>
+            </div>
+          )}
+
+          <div className="assumption-row">
+            <label>
+              <input
+                type="checkbox"
+                checked={assumptions.farBonus?.publicOpenSpace?.enabled ?? false}
+                onChange={(ev) => updateFarBonus('publicOpenSpace', { enabled: ev.target.checked })}
+              />
+              Public open space / plaza
+            </label>
+          </div>
+          {assumptions.farBonus?.publicOpenSpace?.enabled && (
+            <div className="assumption-row">
+              <label>Area provided</label>
+              <input
+                type="number"
+                min={0}
+                step={10}
+                value={assumptions.farBonus.publicOpenSpace.areaProvidedSqm ?? 0}
+                onChange={(ev) =>
+                  updateFarBonus('publicOpenSpace', { areaProvidedSqm: Number(ev.target.value) || 0 })
+                }
+              />
+              <span>sqm (5x bonus, ข้อ 53 - Y.8-Y.10/พ.2-พ.5 only)</span>
+            </div>
+          )}
+
+          <div className="assumption-row">
+            <label>
+              <input
+                type="checkbox"
+                checked={assumptions.farBonus?.transitParking?.enabled ?? false}
+                onChange={(ev) => updateFarBonus('transitParking', { enabled: ev.target.checked })}
+              />
+              Extra public parking near a named BTS/MRT
+            </label>
+          </div>
+          {assumptions.farBonus?.transitParking?.enabled && (
+            <div className="assumption-row">
+              <label>Extra spaces</label>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={assumptions.farBonus.transitParking.extraSpacesProvided ?? 0}
+                onChange={(ev) =>
+                  updateFarBonus('transitParking', { extraSpacesProvided: Number(ev.target.value) || 0 })
+                }
+              />
+              <span>spaces (30 sqm/space, ข้อ 54 - transit-area sites only)</span>
+            </div>
+          )}
+
+          <div className="assumption-row">
+            <label>
+              <input
+                type="checkbox"
+                checked={assumptions.farBonus?.waterRetention?.enabled ?? false}
+                onChange={(ev) => updateFarBonus('waterRetention', { enabled: ev.target.checked })}
+              />
+              Stormwater retention capacity
+            </label>
+          </div>
+          {assumptions.farBonus?.waterRetention?.enabled && (
+            <div className="assumption-row">
+              <label>Retention provided</label>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={assumptions.farBonus.waterRetention.retentionProvidedCbm ?? 0}
+                onChange={(ev) =>
+                  updateFarBonus('waterRetention', { retentionProvidedCbm: Number(ev.target.value) || 0 })
+                }
+              />
+              <span>cbm (needs &ge;1 cbm/50sqm of plot, ข้อ 55)</span>
+            </div>
+          )}
+
+          <div className="assumption-row">
+            <label>
+              <input
+                type="checkbox"
+                checked={assumptions.farBonus?.greenBuilding?.enabled ?? false}
+                onChange={(ev) => updateFarBonus('greenBuilding', { enabled: ev.target.checked })}
+              />
+              Green-building certification
+            </label>
+          </div>
+          {assumptions.farBonus?.greenBuilding?.enabled && (
+            <div className="assumption-row">
+              <label>Certification bonus</label>
+              <input
+                type="number"
+                min={FAR_BONUS.greenBuildingMinPercent}
+                max={FAR_BONUS.greenBuildingMaxPercent}
+                step={1}
+                value={assumptions.farBonus.greenBuilding.bonusPercent ?? FAR_BONUS.greenBuildingMinPercent}
+                onChange={(ev) => updateFarBonus('greenBuilding', { bonusPercent: Number(ev.target.value) || 0 })}
+              />
+              <span>% ({FAR_BONUS.greenBuildingMinPercent}-{FAR_BONUS.greenBuildingMaxPercent}%, ข้อ 56)</span>
+            </div>
+          )}
+
+          {scenarioA.far.farBonus.items.length > 0 && (
+            <p className="note note-callout" style={{ marginTop: 10 }}>
+              → +{scenarioA.far.farBonus.totalBonusAreaSqm.toFixed(0)} sqm bonus floor area (
+              {scenarioA.far.farBonus.totalBonusPercent.toFixed(1)}% of base zoning FAR, capped at{' '}
+              {FAR_BONUS_CAP_PERCENT}% total).
             </p>
           )}
         </section>

@@ -67,7 +67,7 @@ export function evaluatePodiumTowerScenario(
   const plotAreaSqm = polygonAreaSqm(plot);
   const road = { rowWidthM: roadRowWidthM };
 
-  const far = computeMaxFloorArea(plotAreaSqm, road);
+  const far = computeMaxFloorArea(plotAreaSqm, road, input.assumptions.farBonus);
   const isHighRiseOrXlByFloorArea = far.effectiveMaxFloorAreaSqm >= 10000;
 
   const ring = plot.geometry.coordinates[0];
