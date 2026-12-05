@@ -19,6 +19,11 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: comment cleanup across the codebase, then fixed an out-of-bounds assumption-input bug
+
+- Swept fix-narrative/commit-message-style comments ("confirmed live", "an earlier version...", quoted user reports) out of the source tree, keeping only comments that describe current behavior or which situation/edge case something handles. No logic changes - production build output hash-identical before/after, all 150 tests still pass.
+- Fixed a real bug: the 4 (actually 5, including Design C's courtyard-depth input) "Assumptions" number fields accepted out-of-bounds values indefinitely - typing `10` into floor-to-floor (max 6m) drove live calculations from the illegal value until an unrelated click happened to blur the field and silently snap it back. Root cause: the clamp only ran on `onBlur`, and pressing Enter (the natural way to submit a field) doesn't fire blur on its own. Fixed with a shared `blurOnEnter` handler routing Enter through the same clamp, matching the pattern the edge-length inputs already used. `tsc --noEmit` clean, 150 tests passing, verified live (typed `10`, pressed Enter, field clamps to `6` and the checklist updates immediately, no unrelated click needed).
+
 ## Milestone: fixed a 0-floor degeneracy bug found while sync-auditing "does everything update correctly"
 
 - Asked directly to check that every stat stays in sync when changing the design in any way. While stress-testing that with a huge plot behind a narrow (8m) road, found Designs A and B silently reporting "0 sqm FAR, 0 floors, 0.0m height" with every checklist line trivially "passing" - a vacuous empty "building," not a real result.

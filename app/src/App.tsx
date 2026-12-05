@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from 'terra-draw';
@@ -490,6 +490,16 @@ function App() {
       const clamped = Math.min(max, Math.max(min, prev[key]));
       return clamped === prev[key] ? prev : { ...prev, [key]: clamped };
     });
+  };
+
+  // Pressing Enter is how a user "submits" a number field - it does NOT fire
+  // onBlur on its own, so without this an out-of-bounds value typed and left
+  // with Enter (rather than clicked away from) stays live and actionable
+  // indefinitely, silently clamping only whenever some unrelated control
+  // happens to steal focus. Blurring the field routes Enter through the same
+  // onBlur clamp every other way of leaving the field already uses.
+  const blurOnEnter = (ev: KeyboardEvent<HTMLInputElement>) => {
+    if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur();
   };
 
   // Merges a patch into one FAR-bonus category (e.g. toggling it on/off, or
@@ -1206,9 +1216,7 @@ function App() {
                     step={0.1}
                     defaultValue={e.lengthM.toFixed(1)}
                     onBlur={(ev) => setEdgeLengthMeters(e.index, Number(ev.target.value))}
-                    onKeyDown={(ev) => {
-                      if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur();
-                    }}
+                    onKeyDown={blurOnEnter}
                   />
                   <span className="edge-unit">m</span>
                 </li>
@@ -1285,6 +1293,7 @@ function App() {
               value={assumptions.unitAreaSqm}
               onChange={(ev) => updateAssumption('unitAreaSqm', ev.target.value)}
               onBlur={clampAssumptionOnBlur('unitAreaSqm')}
+              onKeyDown={blurOnEnter}
             />
             <span>sqm</span>
           </div>
@@ -1298,6 +1307,7 @@ function App() {
               value={assumptions.floorToFloorM}
               onChange={(ev) => updateAssumption('floorToFloorM', ev.target.value)}
               onBlur={clampAssumptionOnBlur('floorToFloorM')}
+              onKeyDown={blurOnEnter}
             />
             <span>m</span>
           </div>
@@ -1318,6 +1328,7 @@ function App() {
               value={assumptions.parkingAreaPerSpaceSqm}
               onChange={(ev) => updateAssumption('parkingAreaPerSpaceSqm', ev.target.value)}
               onBlur={clampAssumptionOnBlur('parkingAreaPerSpaceSqm')}
+              onKeyDown={blurOnEnter}
             />
             <span>sqm</span>
           </div>
@@ -1331,6 +1342,7 @@ function App() {
               value={assumptions.netToGrossFactor}
               onChange={(ev) => updateAssumption('netToGrossFactor', ev.target.value)}
               onBlur={clampAssumptionOnBlur('netToGrossFactor')}
+              onKeyDown={blurOnEnter}
             />
             <span>(unit count only)</span>
           </div>
@@ -1543,6 +1555,7 @@ function App() {
                   value={assumptions.courtyardRingDepthM}
                   onChange={(ev) => updateAssumption('courtyardRingDepthM', ev.target.value)}
                   onBlur={clampAssumptionOnBlur('courtyardRingDepthM')}
+                  onKeyDown={blurOnEnter}
                 />
                 <span>m ring depth</span>
               </div>
