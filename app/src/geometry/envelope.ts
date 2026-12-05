@@ -13,6 +13,21 @@ function ringCoords(polygon: Feature<Polygon> | Polygon): Position[] {
   return poly.coordinates[0];
 }
 
+/** Length in meters of plot ring edge i (from vertex i to vertex i+1). */
+export function edgeLengthM(ring: Position[], i: number): number {
+  return turf.distance(turf.point(ring[i]), turf.point(ring[i + 1]), { units: 'kilometers' }) * 1000;
+}
+
+/** The longest single edge among the given indices, measured on the plot's
+ * real boundary (not a setback-inset footprint) - used for MR33 ข้อ 2's
+ * >=12m road-frontage-length requirement. */
+export function longestEdgeLengthM(ring: Position[], edgeIndices: number[]): number {
+  const edgeCount = ring.length - 1;
+  return edgeIndices
+    .filter((i) => i >= 0 && i < edgeCount)
+    .reduce((longest, i) => Math.max(longest, edgeLengthM(ring, i)), 0);
+}
+
 function isClockwise(ring: Position[]): boolean {
   return turf.booleanClockwise(turf.lineString(ring));
 }

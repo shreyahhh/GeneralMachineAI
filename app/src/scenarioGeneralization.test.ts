@@ -69,7 +69,7 @@ describe('pipeline generalizes to a different plot shape and road width', () => 
     const r = evaluatePodiumTowerScenario(input);
     expect(r.podiumFootprint).not.toBeNull();
     expect(r.towerFootprintAreaSqm).toBeLessThan(r.podiumFootprintAreaSqm);
-    expect(r.checklist).toHaveLength(10);
+    expect(r.checklist).toHaveLength(11);
   });
 
   it('building type genuinely changes the open-space and parking rules, not just a label', () => {

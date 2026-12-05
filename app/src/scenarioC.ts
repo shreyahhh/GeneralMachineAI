@@ -16,7 +16,7 @@ import {
   fireTruckAccessSatisfied,
   solveParkingFloors,
 } from './rules/engine';
-import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorAreaAtLeastOne } from './geometry/envelope';
+import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorAreaAtLeastOne, longestEdgeLengthM } from './geometry/envelope';
 import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
 import type { ChecklistItem, CourtyardShapeKind, ScenarioInput } from './scenario';
 import { DEFAULT_SCENARIO_INPUT, buildRoadModel, sharedRuleChecklistItems, buildEiaChecklistItem } from './scenario';
@@ -425,7 +425,14 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
           detail: `Offices need 1 parking space per 60 sqm of office floor space. The size of a parking space (${parkingAreaPerSpaceSqm} sqm) is an editable estimate. (bma_bylaw_2544 ข้อ 83(6), 84(6))`,
         },
     buildEiaChecklistItem(isResidential, eia.required ?? false),
-    ...sharedRuleChecklistItems(far, setbacksByEdge, classification, floorToFloorM, isResidential),
+    ...sharedRuleChecklistItems(
+      far,
+      setbacksByEdge,
+      classification,
+      floorToFloorM,
+      isResidential,
+      longestEdgeLengthM(ring, [...input.roadFacingEdgeIndices, ...(input.secondaryRoadFacingEdgeIndices ?? [])])
+    ),
   ];
 
   return {

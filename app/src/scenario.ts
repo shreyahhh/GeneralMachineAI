@@ -8,6 +8,7 @@ import {
   DEFAULT_NET_TO_GROSS_FACTOR,
   DEFAULT_COURTYARD_RING_DEPTH_M,
   MIN_ROOM_HEIGHT,
+  MR33,
 } from './rules/constants';
 import {
   computeMaxFloorArea,
@@ -33,6 +34,7 @@ import {
   insetPolygonVariable,
   floorsFromFloorAreaAtLeastOne,
   shrinkToArea,
+  longestEdgeLengthM,
 } from './geometry/envelope';
 import {
   slopedHeightBandsMultiRoad,
@@ -78,12 +80,15 @@ export function sharedRuleChecklistItems(
   setbacksByEdge: number[],
   classification: ReturnType<typeof classifyBuilding>,
   floorToFloorM: number,
-  isResidential: boolean
+  isResidential: boolean,
+  longestRoadFrontageM: number
 ): ChecklistItem[] {
   const uniqueSetbacksM = Array.from(new Set(setbacksByEdge.map((s) => Math.round(s * 10) / 10))).sort(
     (a, b) => a - b
   );
   const minRoomHeightM = isResidential ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM;
+  const minFrontageM = MR33.frontage.smallBuilding.minPlotSideM;
+  const hasQualifyingFrontage = longestRoadFrontageM >= minFrontageM;
 
   return [
     {
@@ -118,6 +123,21 @@ export function sharedRuleChecklistItems(
       detail:
         'This is the distance from one floor to the next - it decides how many floors fit into the building\'s total height, and the law sets a minimum so rooms aren\'t built uncomfortably short. (mr55_2543 ข้อ 22)',
     },
+    classification.isHighRiseOrXl
+      ? {
+          label: hasQualifyingFrontage
+            ? `Does the plot have enough road frontage for a high-rise/XL building?: Yes - its longest road-facing edge is ${longestRoadFrontageM.toFixed(1)}m (needs ${minFrontageM}m)`
+            : `Does the plot have enough road frontage for a high-rise/XL building?: No - its longest road-facing edge is only ${longestRoadFrontageM.toFixed(1)}m (needs ${minFrontageM}m)`,
+          pass: hasQualifyingFrontage,
+          detail:
+            "A high-rise or extra-large building needs at least one side of the plot, 12m or more, fronting a qualifying public road - measured on the plot's own boundary, not the setback-inset footprint. (mr33_2535 ข้อ 2)",
+        }
+      : {
+          label: 'Does the plot have enough road frontage for a high-rise/XL building?: Not applicable - below the high-rise/XL threshold',
+          pass: true,
+          kind: 'notice',
+          detail: 'This frontage-length rule only applies once a building is high-rise or XL. (mr33_2535 ข้อ 2)',
+        },
   ];
 }
 
@@ -435,7 +455,14 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
           detail: `Offices need 1 parking space per 60 sqm of office floor space. The size of a parking space (${parkingAreaPerSpaceSqm} sqm) is an editable estimate. (bma_bylaw_2544 ข้อ 83(6), 84(6))`,
         },
     buildEiaChecklistItem(isResidential, eia.required ?? false),
-    ...sharedRuleChecklistItems(far, setbacksByEdge, classification, floorToFloorM, isResidential),
+    ...sharedRuleChecklistItems(
+      far,
+      setbacksByEdge,
+      classification,
+      floorToFloorM,
+      isResidential,
+      longestEdgeLengthM(ring, [...input.roadFacingEdgeIndices, ...(input.secondaryRoadFacingEdgeIndices ?? [])])
+    ),
   ];
 
   return {
