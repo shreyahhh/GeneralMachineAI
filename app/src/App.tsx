@@ -454,6 +454,20 @@ function App() {
   // restores the normal 3D angle.
   const [isTopView, setIsTopView] = useState(false);
   const [basemap, setBasemap] = useState<'map' | 'satellite'>('map');
+  // Which checklist rows have their detail text expanded - collapsed by
+  // default so the right panel reads as a scannable list of 10 short
+  // questions, not a wall of legal text. Keyed by position: the 10 checks
+  // are always built in the same fixed order, so the index stays meaningful
+  // even as the numbers inside each label change with the design/inputs.
+  const [expandedChecklistIndices, setExpandedChecklistIndices] = useState<Set<number>>(new Set());
+  const toggleChecklistItem = (i: number) => {
+    setExpandedChecklistIndices((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
+  };
   const [assumptions, setAssumptions] = useState<ScenarioAssumptions>(DEFAULT_ASSUMPTIONS);
   // Set when a drawn/edited plot fails validation (self-intersecting, too few
   // vertices, area out of range) - the last valid `plot` is kept and this
@@ -1741,12 +1755,23 @@ function App() {
           <ul className="checklist">
             {checklist.map((item, i) => {
               const isNotice = item.kind === 'notice';
+              const isExpanded = expandedChecklistIndices.has(i);
               return (
-                <li key={i} className={isNotice ? 'notice' : item.pass ? 'pass' : 'fail'}>
-                  <span className="icon">{isNotice ? 'ℹ' : item.pass ? '✓' : '✗'}</span>
-                  <div>
-                    <div className="label">{item.label}</div>
-                    <div className="detail">{linkifyCitation(item.detail)}</div>
+                <li key={i} className={`${isNotice ? 'notice' : item.pass ? 'pass' : 'fail'}${isExpanded ? ' expanded' : ''}`}>
+                  <button
+                    type="button"
+                    className="checklist-toggle"
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleChecklistItem(i)}
+                  >
+                    <span className="icon">{isNotice ? 'ℹ' : item.pass ? '✓' : '✗'}</span>
+                    <span className="label">{item.label}</span>
+                    <span className="chevron">▾</span>
+                  </button>
+                  <div className="detail-wrap">
+                    <div className="detail-inner">
+                      <div className="detail">{linkifyCitation(item.detail)}</div>
+                    </div>
                   </div>
                 </li>
               );
