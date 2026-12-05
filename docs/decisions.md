@@ -81,3 +81,7 @@ Format: decision — one-line reason, newest topics roughly last. Trimmed to the
 - **Disclosed, and corrects an earlier claim of mine** — the setback-classification-proxy gap (see Known gaps). I'd said this "doesn't affect the demo"; driving the live site afterward showed it does (quietly), which is why this file now states the confirmed, live-verified version instead.
 - **Not a bug** — 73.37m vs 77.7m is two measurements at two different points on the same road, already explained above; the 73.37m in a test is a deliberate fixture, not a stale value.
 - **Not fixed** — the L-shaped-plot undersizing issue (see Known gaps); already disclosed before this review, real surgery on the geometry engine, not attempted this close to the deadline.
+
+## Real-world sanity check
+
+- **Citrine Sathorn-Taksin** (399 Krung Thon Buri Road, same corridor as our site, built 2008): 1,316sqm land, 8 floors, 55 units. Working forward with our own engine's rules and assuming the same Y.8 zone (not independently GIS-confirmed for this exact parcel, unlike our own site): FAR 6:1 allows 7,896 sqm total floor area; a high-rise-level 30% open-space requirement caps the footprint at ~921 sqm; 7,896/921 ≈ 8.6 floors to use the full allowance. The real building has 8 floors — a close, encouraging match from an actually-built project, not a precise verification.
