@@ -164,10 +164,17 @@ export class SlopedRoofLayer implements maplibregl.CustomLayerInterface {
     this.vertexCount = 0;
   }
 
-  render(gl: WebGL2RenderingContext, options: { modelViewProjectionMatrix: ArrayLike<number> }) {
+  // Uses options.defaultProjectionData.mainMatrix, NOT the top-level
+  // modelViewProjectionMatrix: the latter is calibrated for MapLibre's
+  // internal per-tile pixel-space math, not for raw MercatorCoordinate
+  // positions. mainMatrix (computed for the whole-world z=0 tile) is what
+  // MapLibre's own docs specify for "simple custom layers that only support
+  // mercator projection" - vertices fed the other matrix land outside the
+  // clip volume and silently vanish (no GL error, nothing drawn).
+  render(gl: WebGL2RenderingContext, options: { defaultProjectionData: { mainMatrix: ArrayLike<number> } }) {
     if (!this.program || !this.vao || this.vertexCount === 0) return;
     gl.useProgram(this.program);
-    gl.uniformMatrix4fv(this.matrixLocation, false, options.modelViewProjectionMatrix as Float32Array);
+    gl.uniformMatrix4fv(this.matrixLocation, false, options.defaultProjectionData.mainMatrix as Float32Array);
     gl.uniform1f(this.maxHeightLocation, this.maxHeightM);
     gl.enable(gl.DEPTH_TEST);
     gl.bindVertexArray(this.vao);

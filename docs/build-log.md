@@ -19,6 +19,13 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: fixed two stacked bugs hiding the 3D massing for Designs A/B
+
+- Reported: the building volume only rendered for Design C, never A or B. Root-caused two independent bugs: (1) the continuous sloped-roof WebGL layer was feeding mercator-space vertex positions through the wrong MapLibre projection matrix field (`modelViewProjectionMatrix` instead of `defaultProjectionData.mainMatrix`), so vertices landed outside the clip volume and silently vanished with no GL error; (2) the map-sync effect only ran once at mount, before the map's async `load` event created the sources it needed, and never got a reason to re-run for the untouched default design.
+- Confirmed bug 1 by hand-computing the actual clip-space position MapLibre's matrix produced (outside `[-1,1]` on every axis) versus the documented-correct matrix (squarely on-screen). Confirmed bug 2 by checking the mesh/envelope sources had zero data on first mount but real data once any state change re-ran the effect.
+- Fixed both: swapped the matrix field read in `slopedMeshLayer.ts`; added an `isMapLoaded` state set at the end of the map's `load` handler and included it in the sync effect's dependencies in `App.tsx`.
+- Verified live: all of Design A/B/C x Condo/Office now show the 3D massing immediately on a fresh page load, 0 console errors. `tsc --noEmit` clean, all 150 tests pass, production build clean.
+
 ## Milestone: comment cleanup across the codebase, then fixed an out-of-bounds assumption-input bug
 
 - Swept fix-narrative/commit-message-style comments ("confirmed live", "an earlier version...", quoted user reports) out of the source tree, keeping only comments that describe current behavior or which situation/edge case something handles. No logic changes - production build output hash-identical before/after, all 150 tests still pass.

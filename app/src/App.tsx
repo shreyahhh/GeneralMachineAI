@@ -416,6 +416,13 @@ function App() {
   const baseStyleLayerIdsRef = useRef<string[]>([]);
   const slopedMeshLayerRef = useRef<SlopedRoofLayer | null>(null);
 
+  // Set once the map's 'load' event fires and every source/layer below has
+  // been added - the sync effect depends on this so it re-runs and actually
+  // populates the map the instant sources exist, instead of only ever
+  // running once synchronously at mount (before 'load'), when every
+  // map.getSource(...) call below still returns undefined and does nothing.
+  const [isMapLoaded, setIsMapLoaded] = useState(false);
+
   const [design, setDesign] = useState<Design>('A');
   const [plot, setPlot] = useState<Feature<Polygon>>(THROUGH_LOT_PLOT);
   const [isUserPlot, setIsUserPlot] = useState(false);
@@ -851,6 +858,8 @@ function App() {
       // right away - without this, dragging/reshaping only ever worked for a
       // plot the user explicitly drew from scratch, not the default site.
       drawnFeatureIdRef.current = loadPlotIntoDraw(draw, THROUGH_LOT_PLOT);
+
+      setIsMapLoaded(true);
     });
 
     return () => {
@@ -910,7 +919,12 @@ function App() {
 
   // Keep the plot source + envelope + road-edge highlight in sync with state.
   // See the basemap effect above for why this calls its update directly
-  // rather than gating on map.isStyleLoaded().
+  // rather than gating on map.isStyleLoaded(). Depends on isMapLoaded so it
+  // re-runs (and actually populates the map) the instant sources exist, not
+  // just when design/scenario/plot change - otherwise the very first design
+  // shown on mount never gets its massing drawn, since this effect's first,
+  // synchronous run happens before the map's async 'load' event creates any
+  // of the sources below.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -962,7 +976,7 @@ function App() {
       });
     }
     map.triggerRepaint();
-  }, [design, scenarioA, scenarioB, scenarioC, plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices]);
+  }, [isMapLoaded, design, scenarioA, scenarioB, scenarioC, plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices]);
 
   const startDrawingPlot = () => {
     const draw = drawRef.current;
