@@ -2,6 +2,13 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: hardening pass 2/2 - Condo label + unit count, third design (Courtyard/L-block), 3-way comparison table
+
+- Renamed the residential building-type button to "Condo"; added a "Units" stat to every design's stats row.
+- New `scenarioC.ts` (Design C: Courtyard/L-block) - a perimeter block around an open court, built on Design A's same setback/open-space pipeline plus one added step: carve an inward courtyard (11m ring depth, a documented design assumption) from the outer footprint. The court's area directly reduces usable floor area and directly increases counted open space (confirmed live: 1158 sqm open space on the default site vs 1020 sqm for A/B). Falls back gracefully to a solid block (no crash) on a plot too small for a meaningful court.
+- Added a 3-way side-by-side comparison table (floor area, floors, height, units, open space, pass/fail count), each row clickable to switch the 3D view.
+- 9 new tests for Design C, plus added it to the existing fuzz test (all three designs now fuzzed together, 200 cases, no new crashes). Live-verified Design C renders correctly (visible courtyard void) including on the exact irregular concave-polygon class that the priority-1 fuzz test caught a crash on. 107 tests passing, `tsc -b` and production build clean, 0 console errors.
+
 ## Milestone: hardening pass 1/2 - crash-proofing, including one real bug found by fuzzing
 
 Requested ahead of reviewers "trying to break it": error boundary, plot validation, numeric-input guards, a 200-case fuzz test, live adversarial browser testing.

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Feature, Polygon } from 'geojson';
 import { evaluateScenario, DEFAULT_ASSUMPTIONS, type ScenarioInput } from './scenario';
 import { evaluatePodiumTowerScenario } from './scenarioB';
+import { evaluateCourtyardScenario } from './scenarioC';
 
 // A tiny seeded PRNG (mulberry32) so a failing seed is reproducible across
 // runs, rather than a flaky one-off from Math.random().
@@ -102,9 +103,9 @@ function randomScenarioInput(rng: () => number, kind: PolygonKind): ScenarioInpu
 
 const KINDS: PolygonKind[] = ['convex', 'concave', 'sliver', 'near-duplicate', 'self-intersecting'];
 
-describe('fuzz: 200 random/adversarial polygons through both designs never throw', () => {
+describe('fuzz: 200 random/adversarial polygons through all three designs never throw', () => {
   it(
-    'evaluateScenario (Design A) and evaluatePodiumTowerScenario (Design B) survive every generated shape',
+    'evaluateScenario (A), evaluatePodiumTowerScenario (B), evaluateCourtyardScenario (C) survive every generated shape',
     () => {
       const rng = mulberry32(1337);
       const failures: { seedIndex: number; kind: PolygonKind; design: string; error: string }[] = [];
@@ -124,6 +125,12 @@ describe('fuzz: 200 random/adversarial polygons through both designs never throw
           evaluatePodiumTowerScenario(input);
         } catch (err) {
           failures.push({ seedIndex: i, kind, design: 'B', error: String(err) });
+        }
+
+        try {
+          evaluateCourtyardScenario(input);
+        } catch (err) {
+          failures.push({ seedIndex: i, kind, design: 'C', error: String(err) });
         }
       }
 

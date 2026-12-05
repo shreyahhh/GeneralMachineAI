@@ -130,6 +130,13 @@ export const EIA_TRIGGER = {
 
 export const FAR_BONUS_CAP_PERCENT = 20; // zoning_plan_2556 ข้อ 51-57, optional, stacked, capped
 
+// Design C (Courtyard/L-block) massing assumption: how deep the perimeter
+// block is, i.e. how far in from the outer footprint edge the courtyard void
+// starts. Not a cited legal minimum - a realistic double-loaded-corridor
+// block depth (one row of rooms + a corridor on each side), same "design
+// choice, not legal minimum" status as floor-to-floor height or unit size.
+export const COURTYARD_RING_DEPTH_M = 11;
+
 export const SITE = {
   name: 'Krung Thon Buri Road near Soi Krung Thonburi 6, Khlong San',
   zone: 'Y.8',

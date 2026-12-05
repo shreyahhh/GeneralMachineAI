@@ -20,6 +20,7 @@ import {
   type ScenarioAssumptions,
 } from './scenario';
 import { evaluatePodiumTowerScenario, type PodiumTowerResult } from './scenarioB';
+import { evaluateCourtyardScenario, type CourtyardResult } from './scenarioC';
 import { setEdgeLengthM } from './geometry/envelope';
 import { validatePlot, validateRoadSelection } from './geometry/validation';
 import './App.css';
@@ -46,7 +47,7 @@ const TERRA_DRAW_COORDINATE_PRECISION = 9;
 // worker file as a static asset and pointing MapLibre at it directly fixes it.
 maplibregl.setWorkerUrl(`${import.meta.env.BASE_URL}maplibre-gl-worker.mjs`);
 
-type Design = 'A' | 'B';
+type Design = 'A' | 'B' | 'C';
 
 interface MassingFeature {
   geometry: Feature<Polygon | MultiPolygon>;
@@ -63,13 +64,25 @@ interface MassingFeature {
  * narrower road (or taller design) actually makes ข้อ 49 bind somewhere,
  * which is exactly when a viewer needs to see it.
  */
-function massingFeaturesFor(design: Design, a: ScenarioResult, b: PodiumTowerResult): MassingFeature[] {
+function massingFeaturesFor(
+  design: Design,
+  a: ScenarioResult,
+  b: PodiumTowerResult,
+  c: CourtyardResult
+): MassingFeature[] {
   const capped = (proposedM: number, capM: number) => (capM === Infinity ? proposedM : Math.min(proposedM, capM));
   if (design === 'A') {
     return a.heightBands.map((band) => ({
       geometry: band.footprint,
       baseM: 0,
       heightM: capped(a.heightM, band.capHeightM),
+    }));
+  }
+  if (design === 'C') {
+    return c.massingBands.map((band) => ({
+      geometry: band.footprint,
+      baseM: 0,
+      heightM: capped(c.heightM, band.capHeightM),
     }));
   }
   const features: MassingFeature[] = [];
@@ -87,33 +100,97 @@ function massingFeaturesFor(design: Design, a: ScenarioResult, b: PodiumTowerRes
 }
 
 /** The outermost at-grade footprint for the current design - what a plan-view (top-down) silhouette looks like. */
-function groundFootprintFor(design: Design, a: ScenarioResult, b: PodiumTowerResult): Feature<Polygon> | null {
-  return design === 'A' ? a.footprint : b.podiumFootprint;
+function groundFootprintFor(
+  design: Design,
+  a: ScenarioResult,
+  b: PodiumTowerResult,
+  c: CourtyardResult
+): Feature<Polygon> | Feature<Polygon | MultiPolygon> | null {
+  if (design === 'A') return a.footprint;
+  if (design === 'C') return c.footprint;
+  return b.podiumFootprint;
 }
 
-function statsFor(design: Design, a: ScenarioResult, b: PodiumTowerResult) {
+function statsFor(design: Design, a: ScenarioResult, b: PodiumTowerResult, c: CourtyardResult) {
   if (design === 'A') {
     return [
       { label: 'Footprint', value: `${a.footprintAreaSqm.toFixed(0)} sqm` },
       { label: 'Floors', value: `${a.floors} (${a.parkingFloors} parking)` },
       { label: 'Height', value: `${a.heightM.toFixed(1)} m` },
-      { label: 'Total floor area', value: `${a.totalFloorAreaSqm.toFixed(0)} sqm` },
+      { label: 'Units', value: a.parking.estimatedUnits !== null ? `~${a.parking.estimatedUnits}` : '-' },
+    ];
+  }
+  if (design === 'C') {
+    return [
+      {
+        label: 'Footprint',
+        value: `${c.footprintAreaSqm.toFixed(0)} sqm${c.courtyardFormed ? ` (court: ${c.courtyardAreaSqm.toFixed(0)})` : ' (no court)'}`,
+      },
+      { label: 'Floors', value: `${c.floors} (${c.parkingFloors} parking)` },
+      { label: 'Height', value: `${c.heightM.toFixed(1)} m` },
+      { label: 'Units', value: c.parking.estimatedUnits !== null ? `~${c.parking.estimatedUnits}` : '-' },
     ];
   }
   return [
     { label: 'Podium footprint', value: `${b.podiumFootprintAreaSqm.toFixed(0)} sqm (${b.podiumFloors} fl)` },
     { label: 'Tower footprint', value: `${b.towerFootprintAreaSqm.toFixed(0)} sqm (${b.towerFloors} fl)` },
     { label: 'Total height', value: `${b.totalHeightM.toFixed(1)} m` },
-    { label: 'Total floor area', value: `${b.totalFloorAreaSqm.toFixed(0)} sqm` },
+    { label: 'Units', value: b.parking.estimatedUnits !== null ? `~${b.parking.estimatedUnits}` : '-' },
   ];
 }
 
-function checklistFor(design: Design, a: ScenarioResult, b: PodiumTowerResult): ChecklistItem[] {
-  return design === 'A' ? a.checklist : b.checklist;
+function checklistFor(design: Design, a: ScenarioResult, b: PodiumTowerResult, c: CourtyardResult): ChecklistItem[] {
+  if (design === 'A') return a.checklist;
+  if (design === 'C') return c.checklist;
+  return b.checklist;
 }
 
-function estimatedUnitsFor(design: Design, a: ScenarioResult, b: PodiumTowerResult): number | null {
-  return design === 'A' ? a.parking.estimatedUnits : b.parking.estimatedUnits;
+function estimatedUnitsFor(design: Design, a: ScenarioResult, b: PodiumTowerResult, c: CourtyardResult): number | null {
+  if (design === 'A') return a.parking.estimatedUnits;
+  if (design === 'C') return c.parking.estimatedUnits;
+  return b.parking.estimatedUnits;
+}
+
+/** One row per design for the side-by-side comparison table - floor area,
+ * floors, height, units, open space, and a pass/fail count, so a user can
+ * scan all three designs at once instead of only ever seeing one at a time. */
+function comparisonRowsFor(a: ScenarioResult, b: PodiumTowerResult, c: CourtyardResult) {
+  const passCount = (items: ChecklistItem[]) => {
+    const checks = items.filter((i) => i.kind !== 'notice');
+    return `${checks.filter((i) => i.pass).length}/${checks.length}`;
+  };
+  return [
+    {
+      design: 'A' as Design,
+      name: 'Full-footprint tower',
+      floorAreaSqm: a.totalFloorAreaSqm,
+      floors: a.floors,
+      heightM: a.heightM,
+      units: a.parking.estimatedUnits,
+      openSpaceSqm: a.openSpace.providedSqm,
+      passCount: passCount(a.checklist),
+    },
+    {
+      design: 'B' as Design,
+      name: 'Podium + recessed tower',
+      floorAreaSqm: b.totalFloorAreaSqm,
+      floors: b.podiumFloors + b.towerFloors,
+      heightM: b.totalHeightM,
+      units: b.parking.estimatedUnits,
+      openSpaceSqm: b.openSpace.providedAtGradeSqm,
+      passCount: passCount(b.checklist),
+    },
+    {
+      design: 'C' as Design,
+      name: 'Courtyard / L-block',
+      floorAreaSqm: c.totalFloorAreaSqm,
+      floors: c.floors,
+      heightM: c.heightM,
+      units: c.parking.estimatedUnits,
+      openSpaceSqm: c.openSpace.providedSqm,
+      passCount: passCount(c.checklist),
+    },
+  ];
 }
 
 /** A short always-visible line with an optional expandable "why?" for anyone who wants the full detail - keeps the panel scannable for a first-time visitor without losing the detail for a curious/technical one. */
@@ -387,6 +464,7 @@ function App() {
   );
   const scenarioA = useMemo(() => evaluateScenario(scenarioInput), [scenarioInput]);
   const scenarioB = useMemo(() => evaluatePodiumTowerScenario(scenarioInput), [scenarioInput]);
+  const scenarioC = useMemo(() => evaluateCourtyardScenario(scenarioInput), [scenarioInput]);
 
   // Map + Terra Draw setup - runs once.
   useEffect(() => {
@@ -729,7 +807,7 @@ function App() {
 
     const footprintOutlineSource = map.getSource('footprint-outline') as maplibregl.GeoJSONSource | undefined;
     if (footprintOutlineSource) {
-      const groundFootprint = groundFootprintFor(design, scenarioA, scenarioB);
+      const groundFootprint = groundFootprintFor(design, scenarioA, scenarioB, scenarioC);
       footprintOutlineSource.setData({
         type: 'FeatureCollection',
         features: groundFootprint ? [groundFootprint as any] : [],
@@ -738,7 +816,7 @@ function App() {
 
     const envelopeSource = map.getSource('envelope') as maplibregl.GeoJSONSource | undefined;
     if (envelopeSource) {
-      const massings = massingFeaturesFor(design, scenarioA, scenarioB);
+      const massings = massingFeaturesFor(design, scenarioA, scenarioB, scenarioC);
       envelopeSource.setData({
         type: 'FeatureCollection',
         features: massings.map((m) => ({
@@ -747,7 +825,7 @@ function App() {
         })) as any,
       });
     }
-  }, [design, scenarioA, scenarioB, plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices]);
+  }, [design, scenarioA, scenarioB, scenarioC, plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices]);
 
   const startDrawingPlot = () => {
     const draw = drawRef.current;
@@ -857,10 +935,11 @@ function App() {
     }
   };
 
-  const stats = statsFor(design, scenarioA, scenarioB);
-  const checklist = checklistFor(design, scenarioA, scenarioB);
-  const plotAreaSqm = design === 'A' ? scenarioA.plotAreaSqm : scenarioB.plotAreaSqm;
-  const estimatedUnits = estimatedUnitsFor(design, scenarioA, scenarioB);
+  const stats = statsFor(design, scenarioA, scenarioB, scenarioC);
+  const checklist = checklistFor(design, scenarioA, scenarioB, scenarioC);
+  const plotAreaSqm = design === 'A' ? scenarioA.plotAreaSqm : design === 'C' ? scenarioC.plotAreaSqm : scenarioB.plotAreaSqm;
+  const estimatedUnits = estimatedUnitsFor(design, scenarioA, scenarioB, scenarioC);
+  const comparisonRows = comparisonRowsFor(scenarioA, scenarioB, scenarioC);
 
   return (
     <div className="app-root">
@@ -1009,7 +1088,7 @@ function App() {
               className={buildingType === 'residential' ? 'active' : ''}
               onClick={() => setBuildingType('residential')}
             >
-              Residential (condo)
+              Condo
             </button>
             <button className={buildingType === 'office' ? 'active' : ''} onClick={() => setBuildingType('office')}>
               Office
@@ -1091,14 +1170,23 @@ function App() {
 
         <section className="section">
           <SectionHeading icon="layers">Design</SectionHeading>
-          <div className="design-toggle">
+          <div className="design-toggle design-toggle-3">
             <button className={design === 'A' ? 'active' : ''} onClick={() => setDesign('A')}>
-              Design A — full-footprint tower
+              A · Tower
             </button>
             <button className={design === 'B' ? 'active' : ''} onClick={() => setDesign('B')}>
-              Design B — podium + recessed tower
+              B · Podium
+            </button>
+            <button className={design === 'C' ? 'active' : ''} onClick={() => setDesign('C')}>
+              C · Courtyard
             </button>
           </div>
+          <p className="note" style={{ marginTop: 0 }}>
+            {design === 'A' && 'Full-footprint tower - one uniform tower using the whole buildable footprint.'}
+            {design === 'B' && 'Podium + recessed tower - a wider parking base topped by a narrower, set-back tower.'}
+            {design === 'C' &&
+              'Courtyard / L-block - a perimeter block around an open court; the court itself counts toward open space.'}
+          </p>
 
           <div className="stats">
             {stats.map((s, i) => (
@@ -1108,6 +1196,42 @@ function App() {
               </div>
             ))}
           </div>
+
+          <div className="subsection-divider" />
+
+          <p className="note" style={{ marginTop: 0 }}>
+            All three designs, side by side:
+          </p>
+          <table className="comparison-table">
+            <thead>
+              <tr>
+                <th>Design</th>
+                <th>Floor area</th>
+                <th>Floors</th>
+                <th>Height</th>
+                <th>Units</th>
+                <th>Open space</th>
+                <th>Pass/fail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comparisonRows.map((row) => (
+                <tr key={row.design} className={row.design === design ? 'active-row' : ''}>
+                  <td>
+                    <button className="comparison-row-select" onClick={() => setDesign(row.design)}>
+                      {row.design} · {row.name}
+                    </button>
+                  </td>
+                  <td>{row.floorAreaSqm.toFixed(0)} sqm</td>
+                  <td>{row.floors}</td>
+                  <td>{row.heightM.toFixed(1)} m</td>
+                  <td>{row.units !== null ? `~${row.units}` : '-'}</td>
+                  <td>{row.openSpaceSqm.toFixed(0)} sqm</td>
+                  <td>{row.passCount}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
 
         <section className="section">

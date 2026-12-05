@@ -1,7 +1,10 @@
 import * as turf from '@turf/turf';
-import type { Feature, Polygon, Position } from 'geojson';
+import type { Feature, MultiPolygon, Polygon, Position } from 'geojson';
 
-export function polygonAreaSqm(polygon: Feature<Polygon> | Polygon): number {
+// turf.area genuinely accepts a MultiPolygon (or a Polygon with holes, which
+// it nets out correctly) - widened to match, needed for Design C's
+// perimeter-block (polygon-with-hole, occasionally MultiPolygon) footprint.
+export function polygonAreaSqm(polygon: Feature<Polygon | MultiPolygon> | Polygon | MultiPolygon): number {
   return turf.area(polygon as any);
 }
 
