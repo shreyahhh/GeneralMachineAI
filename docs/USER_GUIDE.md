@@ -50,4 +50,4 @@ The colored extruded shape is the buildable envelope for whichever design is sel
 - The soi's 4m width was measured via Google Maps, building-line to building-line - edit it directly if you have a more precise figure.
 - Four inputs (unit size, floor-to-floor height, parking area/space, net-to-gross factor) are editable design assumptions, not cited law - change them freely to explore "what if."
 
-See `docs/decisions.md` for the full research trail behind every cited figure, and `PROGRESS.md` for a running log of what's been built and verified.
+See `docs/decisions.md` for the full research trail behind every cited figure, and `docs/build-log.md` for a running log of what's been built and verified.
