@@ -130,3 +130,18 @@ describe('evaluateCourtyardScenario respects building type', () => {
     expect(office.eia.required).toBeNull();
   });
 });
+
+describe('evaluateCourtyardScenario respects an opted-in FAR bonus (same pipeline as Designs A/B)', () => {
+  it('a bonus raises effectiveMaxFloorAreaSqm the same way it does for Design A', () => {
+    const withoutBonus = evaluateCourtyardScenario();
+    const withBonus = evaluateCourtyardScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      assumptions: {
+        ...DEFAULT_SCENARIO_INPUT.assumptions,
+        farBonus: { affordableHousing: { enabled: true, areaProvidedSqm: 500 } },
+      },
+    });
+    expect(withBonus.far.farBonus.totalBonusAreaSqm).toBeGreaterThan(0);
+    expect(withBonus.far.effectiveMaxFloorAreaSqm).toBeGreaterThan(withoutBonus.far.effectiveMaxFloorAreaSqm);
+  });
+});
