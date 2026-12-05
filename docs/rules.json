@@ -11,7 +11,8 @@
         "english_title": "Ministerial Regulation enacting the Bangkok Comprehensive Plan B.E. 2556 (2013)",
         "gazette": "Royal Gazette Vol. 130, Part 41 Kor, 16 May 2013 (B.E. 2556); erratum published Vol. 130, Part 91 Kor, 9 October 2013",
         "issued": "2013-05-16",
-        "in_force": true
+        "in_force": true,
+        "source_url": "https://download.asa.or.th/03media/04law/cpa/mr56-bma.pdf"
       },
       {
         "id": "mr33_2535",
@@ -25,7 +26,9 @@
           "MR No. 69 (B.E. 2564 / 2021), Royal Gazette Vol. 138, Part 38 Kor, 4 June 2021 - amended ข้อ 28, 43, 44, added 29/1, 29/2, 44/1"
         ],
         "last_confirmed_amendment": "MR No. 69 (B.E. 2564 / 2021)",
-        "search_confirmed_no_newer_amendment": "Checked 2026-12-04; no amendment found after MR 69/2564."
+        "search_confirmed_no_newer_amendment": "Checked 2026-12-04; no amendment found after MR 69/2564.",
+        "source_url": null,
+        "source_url_note": "No public mirror URL recorded for this one - read via the Read tool's PDF render during research, not saved as a link. Flagged, not guessed."
       },
       {
         "id": "mr55_2543",
@@ -34,7 +37,9 @@
         "gazette": "Royal Gazette Vol. 117, Part 75 Kor, 7 August 2000 (B.E. 2543)",
         "issued": "2000-07-28",
         "note": "Read in full via the Read tool's visual PDF rendering (pdftotext fails on this document's Thai glyph encoding, same as the other three primary sources). ข้อ 40-50 of this regulation correspond to - and in some editions supersede/restate - several Bylaw 2544 clauses already cited above (road setback, opposite-road height, boundary setback); both are cited where they independently confirm the same figure.",
-        "in_force": true
+        "in_force": true,
+        "source_url": null,
+        "source_url_note": "No public mirror URL recorded for this one - read via the Read tool's PDF render during research, not saved as a link. Flagged, not guessed."
       },
       {
         "id": "bma_bylaw_2544",
@@ -43,7 +48,9 @@
         "gazette": "Royal Gazette Vol. 118, Special Part 75 Ngo, 3 August 2001 (B.E. 2544)",
         "issued": "2001-07-31",
         "amendments": "Searched 2026-12-04; no amendment to this bylaw found. Read as the original 2544 text.",
-        "in_force": true
+        "in_force": true,
+        "source_url": null,
+        "source_url_note": "No public mirror URL recorded for this one - read via the Read tool's PDF render during research, not saved as a link. Flagged, not guessed."
       }
     ]
   },

@@ -6,6 +6,29 @@ import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
 import * as turf from '@turf/turf';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { SITE, MIN_ROOM_HEIGHT, FAR_BONUS, FAR_BONUS_CAP_PERCENT } from './rules/constants';
+
+// Source documents we have a confirmed public URL for (docs/rules.json meta.primary_sources).
+// Only add an entry here once you have a real, checked URL - no placeholders.
+const SOURCE_URLS: Record<string, string> = {
+  zoning_plan_2556: 'https://download.asa.or.th/03media/04law/cpa/mr56-bma.pdf',
+};
+
+// Turns any "zoning_plan_2556"-style document id inside a citation string into a link
+// to its source PDF, leaving everything else (clause numbers, other doc ids) as plain text.
+function linkifyCitation(text: string): ReactNode[] {
+  const ids = Object.keys(SOURCE_URLS);
+  if (ids.length === 0) return [text];
+  const pattern = new RegExp(`(${ids.join('|')})`, 'g');
+  return text.split(pattern).map((part, i) =>
+    SOURCE_URLS[part] ? (
+      <a key={i} href={SOURCE_URLS[part]} target="_blank" rel="noopener noreferrer">
+        {part}
+      </a>
+    ) : (
+      <span key={i}>{part}</span>
+    )
+  );
+}
 import {
   THROUGH_LOT_PLOT,
   MAIN_ROAD_FACING_EDGE_INDICES,
@@ -1389,7 +1412,8 @@ function App() {
           <SectionHeading icon="bonus">FAR bonus (optional)</SectionHeading>
           <p className="note" style={{ marginTop: 0 }}>
             Opt-in incentive bonuses, all off by default - each stacks with the others but the combined total
-            is capped at +{FAR_BONUS_CAP_PERCENT}% of the base zoning entitlement. (zoning_plan_2556 ข้อ 51-57)
+            is capped at +{FAR_BONUS_CAP_PERCENT}% of the base zoning entitlement. (
+            {linkifyCitation('zoning_plan_2556 ข้อ 51-57')})
           </p>
 
           <div className="assumption-row">
@@ -1665,6 +1689,16 @@ function App() {
           </div>
         </section>
 
+        <p className="note panel-footer">
+          {isUserPlot
+            ? 'Custom/edited plot - every figure above is recomputed live from its real shape.'
+            : 'Default site positioned from a satellite screenshot, not a surveyed parcel - draw your own above to replace it.'}
+        </p>
+        </div>
+      </div>
+
+      <div className="panel panel-right">
+        <div className="panel-scroll">
         <section className="section">
           <SectionHeading icon="checklist">Checklist</SectionHeading>
           <ul className="checklist">
@@ -1675,19 +1709,13 @@ function App() {
                   <span className="icon">{isNotice ? 'ℹ' : item.pass ? '✓' : '✗'}</span>
                   <div>
                     <div className="label">{item.label}</div>
-                    <div className="detail">{item.detail}</div>
+                    <div className="detail">{linkifyCitation(item.detail)}</div>
                   </div>
                 </li>
               );
             })}
           </ul>
         </section>
-
-        <p className="note panel-footer">
-          {isUserPlot
-            ? 'Custom/edited plot - every figure above is recomputed live from its real shape.'
-            : 'Default site positioned from a satellite screenshot, not a surveyed parcel - draw your own above to replace it.'}
-        </p>
         </div>
       </div>
     </div>

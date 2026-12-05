@@ -54,7 +54,7 @@ body,
 .map-controls-stack {
   position: absolute;
   bottom: 10px;
-  right: 10px;
+  right: 390px;
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -145,6 +145,15 @@ body,
   font-family: var(--font);
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* Checklist lives in its own docked panel on the right, so it's readable at
+   a glance instead of buried at the bottom of a long scroll on the left. */
+.panel.panel-right {
+  inset: 0 0 0 auto;
+  border-right: none;
+  border-left: 1px solid var(--outline-strong);
+  box-shadow: -2px 0 8px rgba(60, 64, 67, 0.15);
 }
 
 /* The ONE scrolling region for the whole panel - everything else inside it
