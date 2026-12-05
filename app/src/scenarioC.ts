@@ -393,7 +393,7 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
     {
       label: `How much can you build (total floor space)?: ${totalFloorAreaSqm.toFixed(0)} / ${far.effectiveMaxFloorAreaSqm.toFixed(0)} sqm used`,
       pass: totalFloorAreaSqm <= far.effectiveMaxFloorAreaSqm,
-      detail: `The law caps your total floor space at a multiple of your plot size. Of the ${totalFloorAreaSqm.toFixed(0)} sqm used here, ${(parkingFloors * footprintAreaSqm).toFixed(0)} sqm is parking and ${upperFloorAreaSqm.toFixed(0)} sqm is ${upperUseLabel} space - the courtyard's own open area is never counted as floor space, and parking doesn't count against your limit either. (zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5)`,
+      detail: `The law caps your total floor space at a multiple of your plot size. Of the ${totalFloorAreaSqm.toFixed(0)} sqm used here, ${(parkingFloors * footprintAreaSqm).toFixed(0)} sqm is parking and ${upperFloorAreaSqm.toFixed(0)} sqm is ${upperUseLabel} space - the courtyard's own open area is never counted as floor space, but parking floors do count toward this limit, the same as any other floor. (zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5)`,
     },
     {
       label: `How much open space must you leave?: ${providedOpenSpaceSqm.toFixed(0)} / ${worstOsr.requiredOpenSpaceSqm.toFixed(0)} sqm required`,
