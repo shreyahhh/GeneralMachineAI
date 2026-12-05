@@ -82,6 +82,8 @@ export interface ScenarioResult {
   classification: ReturnType<typeof classifyBuilding>;
   maxAllowedHeightM: number;
   heightBands: HeightBand[];
+  /** Road groups used to derive heightBands - exposed so rendering can also build the continuous sloped mesh from the same data. */
+  roadGroups: RoadGroup[];
   openSpace: {
     zoning: ReturnType<typeof computeZoningOsr>;
     bylaw: ReturnType<typeof computeBylawOpenSpace>;
@@ -369,6 +371,7 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
     classification,
     maxAllowedHeightM,
     heightBands,
+    roadGroups,
     openSpace: {
       zoning: zoningOsr,
       bylaw: bylawOsr,

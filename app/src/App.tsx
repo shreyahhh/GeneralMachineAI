@@ -22,6 +22,8 @@ import {
 import { evaluatePodiumTowerScenario, type PodiumTowerResult } from './scenarioB';
 import { evaluateCourtyardScenario, type CourtyardResult } from './scenarioC';
 import { setEdgeLengthM } from './geometry/envelope';
+import { buildSlopedRoofMesh, type SlopedRoofMesh } from './geometry/slopedEnvelope';
+import { SlopedRoofLayer } from './geometry/slopedMeshLayer';
 import { validatePlot, validateRoadSelection } from './geometry/validation';
 import './App.css';
 
@@ -97,6 +99,30 @@ function massingFeaturesFor(
     });
   }
   return features;
+}
+
+/**
+ * The continuous-sloped-envelope counterpart to massingFeaturesFor, for
+ * designs/shapes buildSlopedRoofMesh can actually handle (a plain Polygon
+ * footprint, not Design C's courtyard-with-hole MultiPolygon). Returns null
+ * for anything it can't build a full mesh for - including a genuine build
+ * failure on either piece - so the caller falls back to rendering
+ * massingFeaturesFor's proven stepped bands instead, never a half-mesh,
+ * half-stepped mix for the same design.
+ */
+function slopedMeshesFor(design: Design, a: ScenarioResult, b: PodiumTowerResult): SlopedRoofMesh[] | null {
+  if (design === 'A') {
+    if (!a.footprint) return null;
+    const mesh = buildSlopedRoofMesh(a.footprint, a.roadGroups, a.heightM);
+    return mesh ? [mesh] : null;
+  }
+  if (design === 'B') {
+    if (!b.podiumFootprint || !b.towerFootprint) return null;
+    const podiumMesh = buildSlopedRoofMesh(b.podiumFootprint, b.roadGroups, b.podiumHeightM);
+    const towerMesh = buildSlopedRoofMesh(b.towerFootprint, b.roadGroups, b.totalHeightM, b.podiumHeightM);
+    return podiumMesh && towerMesh ? [podiumMesh, towerMesh] : null;
+  }
+  return null; // Design C's courtyard-with-hole footprint keeps the stepped-band rendering
 }
 
 /** The outermost at-grade footprint for the current design - what a plan-view (top-down) silhouette looks like. */
@@ -370,6 +396,7 @@ function App() {
   const controlsStackRef = useRef<HTMLDivElement | null>(null);
   const drawnFeatureIdRef = useRef<string | number | null>(null);
   const baseStyleLayerIdsRef = useRef<string[]>([]);
+  const slopedMeshLayerRef = useRef<SlopedRoofLayer | null>(null);
 
   const [design, setDesign] = useState<Design>('A');
   const [plot, setPlot] = useState<Feature<Polygon>>(THROUGH_LOT_PLOT);
@@ -566,6 +593,21 @@ function App() {
           'fill-extrusion-opacity': 0.85,
         },
       });
+
+      // Continuous ข้อ 49 sloped-roof mesh (geometry/slopedMeshLayer.ts) -
+      // drawn in the same slot as envelope-extrusion above and toggled
+      // against it (whichever one has data is the one actually visible; the
+      // sync effect below only ever populates one at a time per design),
+      // rather than replacing it outright, specifically so a WebGL setup
+      // failure on this custom layer (caught at construction, below) still
+      // leaves the proven fill-extrusion stepped bands as a working render path.
+      try {
+        const slopedLayer = new SlopedRoofLayer('sloped-roof-mesh');
+        map.addLayer(slopedLayer);
+        slopedMeshLayerRef.current = slopedLayer;
+      } catch {
+        slopedMeshLayerRef.current = null;
+      }
 
       // Numbered edge labels, colored to match road-edges-line, so "Edge 3" in
       // the side panel can be matched to the actual edge on screen. Added
@@ -814,9 +856,16 @@ function App() {
       });
     }
 
+    // Try the continuous sloped mesh first; only populate the stepped
+    // fill-extrusion fallback with real data when the mesh isn't available
+    // for this design or failed to build - exactly one of the two ever has
+    // visible geometry at a time, never both layered on top of each other.
+    const meshes = slopedMeshLayerRef.current ? slopedMeshesFor(design, scenarioA, scenarioB) : null;
+    slopedMeshLayerRef.current?.setMeshes(meshes ?? []);
+
     const envelopeSource = map.getSource('envelope') as maplibregl.GeoJSONSource | undefined;
     if (envelopeSource) {
-      const massings = massingFeaturesFor(design, scenarioA, scenarioB, scenarioC);
+      const massings = meshes ? [] : massingFeaturesFor(design, scenarioA, scenarioB, scenarioC);
       envelopeSource.setData({
         type: 'FeatureCollection',
         features: massings.map((m) => ({
@@ -825,6 +874,7 @@ function App() {
         })) as any,
       });
     }
+    map.triggerRepaint();
   }, [design, scenarioA, scenarioB, scenarioC, plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices]);
 
   const startDrawingPlot = () => {

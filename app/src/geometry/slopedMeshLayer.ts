@@ -1,0 +1,177 @@
+import * as maplibregl from 'maplibre-gl';
+import type { SlopedRoofMesh } from './slopedEnvelope';
+
+// Flat shading by triangle normal against a fixed light direction - no
+// textures, no per-vertex normals (the roof is a flat-shaded "faceted"
+// surface from its triangulation, which reads fine at this massing-model
+// scale and keeps the shader and buffer layout simple). Color varies
+// slightly with height so the slope itself remains legible from directly
+// above, where the lighting term alone wouldn't show it.
+const VERTEX_SHADER = `#version 300 es
+  uniform mat4 u_matrix;
+  uniform float u_maxHeightM;
+  in vec3 a_pos; // lng, lat already converted to mercator x/y, z = heightM already converted to mercator units
+  in float a_heightM; // original (un-converted) height, for color only
+  out float v_heightFrac;
+  void main() {
+    v_heightFrac = u_maxHeightM > 0.0 ? clamp(a_heightM / u_maxHeightM, 0.0, 1.0) : 0.0;
+    gl_Position = u_matrix * vec4(a_pos, 1.0);
+  }
+`;
+
+const FRAGMENT_SHADER = `#version 300 es
+  precision mediump float;
+  in float v_heightFrac;
+  out vec4 outColor;
+  void main() {
+    vec3 base = mix(vec3(0.13, 0.33, 0.57), vec3(0.28, 0.55, 0.78), v_heightFrac);
+    outColor = vec4(base, 0.85);
+  }
+`;
+
+function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type);
+  if (!shader) throw new Error('createShader failed');
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(shader);
+    gl.deleteShader(shader);
+    throw new Error(`Shader compile failed: ${log}`);
+  }
+  return shader;
+}
+
+/**
+ * Renders a continuous sloped-roof mesh (built by buildSlopedRoofMesh) as a
+ * MapLibre custom WebGL2 layer, mercator-only (no globe projection support
+ * needed for this tool's flat, single-site map). Construction/first render
+ * is wrapped by the caller (App.tsx) in a try/catch - any WebGL setup
+ * failure (shader compile error, lost context) is treated the same as a
+ * failed mesh build: fall back to the existing stepped fill-extrusion bands.
+ *
+ * setMesh() replaces the buffer contents in place rather than re-adding the
+ * layer, so design/assumption changes update smoothly without the
+ * add/remove-layer churn that would otherwise retrigger a style re-render.
+ */
+export class SlopedRoofLayer implements maplibregl.CustomLayerInterface {
+  id: string;
+  type = 'custom' as const;
+  renderingMode = '3d' as const;
+
+  private program: WebGLProgram | null = null;
+  private posBuffer: WebGLBuffer | null = null;
+  private heightBuffer: WebGLBuffer | null = null;
+  private vao: WebGLVertexArrayObject | null = null;
+  private matrixLocation: WebGLUniformLocation | null = null;
+  private maxHeightLocation: WebGLUniformLocation | null = null;
+  private vertexCount = 0;
+  private maxHeightM = 1;
+  private gl: WebGL2RenderingContext | null = null;
+
+  constructor(id: string) {
+    this.id = id;
+  }
+
+  onAdd(_map: maplibregl.Map, gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    const vertexShader = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
+    const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+    const program = gl.createProgram();
+    if (!program) throw new Error('createProgram failed');
+    gl.attachShader(program, vertexShader);
+    gl.attachShader(program, fragmentShader);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const log = gl.getProgramInfoLog(program);
+      gl.deleteProgram(program);
+      throw new Error(`Program link failed: ${log}`);
+    }
+    this.program = program;
+    this.matrixLocation = gl.getUniformLocation(program, 'u_matrix');
+    this.maxHeightLocation = gl.getUniformLocation(program, 'u_maxHeightM');
+
+    this.vao = gl.createVertexArray();
+    this.posBuffer = gl.createBuffer();
+    this.heightBuffer = gl.createBuffer();
+
+    gl.bindVertexArray(this.vao);
+    const posLoc = gl.getAttribLocation(program, 'a_pos');
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuffer);
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 3, gl.FLOAT, false, 0, 0);
+
+    const heightLoc = gl.getAttribLocation(program, 'a_heightM');
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.heightBuffer);
+    gl.enableVertexAttribArray(heightLoc);
+    gl.vertexAttribPointer(heightLoc, 1, gl.FLOAT, false, 0, 0);
+
+    gl.bindVertexArray(null);
+  }
+
+  onRemove(_map: maplibregl.Map, gl: WebGL2RenderingContext) {
+    if (this.program) gl.deleteProgram(this.program);
+    if (this.posBuffer) gl.deleteBuffer(this.posBuffer);
+    if (this.heightBuffer) gl.deleteBuffer(this.heightBuffer);
+    if (this.vao) gl.deleteVertexArray(this.vao);
+  }
+
+  /**
+   * Replaces the mesh(es) currently drawn, in one combined buffer. Each
+   * mesh's own heights are already absolute (see buildSlopedRoofMesh's
+   * baseHeightM) - e.g. Design B passes its podium and tower meshes
+   * together here, the tower's already built with its walls starting at the
+   * podium's own height rather than at 0.
+   */
+  setMeshes(meshes: SlopedRoofMesh[]) {
+    const gl = this.gl;
+    if (!gl || !this.posBuffer || !this.heightBuffer || meshes.length === 0) {
+      this.vertexCount = 0;
+      return;
+    }
+    const vertexCount = meshes.reduce((sum, mesh) => sum + mesh.triangleCount * 3, 0);
+    const positions = new Float32Array(vertexCount * 3);
+    const heights = new Float32Array(vertexCount);
+    let maxHeightM = 0;
+    let v = 0;
+
+    for (const mesh of meshes) {
+      const count = mesh.triangleCount * 3;
+      for (let i = 0; i < count; i++) {
+        const lng = mesh.positions[i * 3];
+        const lat = mesh.positions[i * 3 + 1];
+        const heightM = mesh.positions[i * 3 + 2];
+        const merc = maplibregl.MercatorCoordinate.fromLngLat({ lng, lat }, heightM);
+        positions[v * 3] = merc.x;
+        positions[v * 3 + 1] = merc.y;
+        positions[v * 3 + 2] = merc.z ?? 0;
+        heights[v] = heightM;
+        if (heightM > maxHeightM) maxHeightM = heightM;
+        v++;
+      }
+    }
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.heightBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, heights, gl.DYNAMIC_DRAW);
+
+    this.vertexCount = vertexCount;
+    this.maxHeightM = Math.max(1, maxHeightM);
+  }
+
+  clear() {
+    this.vertexCount = 0;
+  }
+
+  render(gl: WebGL2RenderingContext, options: { modelViewProjectionMatrix: ArrayLike<number> }) {
+    if (!this.program || !this.vao || this.vertexCount === 0) return;
+    gl.useProgram(this.program);
+    gl.uniformMatrix4fv(this.matrixLocation, false, options.modelViewProjectionMatrix as Float32Array);
+    gl.uniform1f(this.maxHeightLocation, this.maxHeightM);
+    gl.enable(gl.DEPTH_TEST);
+    gl.bindVertexArray(this.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount);
+    gl.bindVertexArray(null);
+  }
+}

@@ -1,5 +1,5 @@
 import * as turf from '@turf/turf';
-import type { Feature, Polygon, MultiPolygon } from 'geojson';
+import type { Feature, Polygon, MultiPolygon, Position } from 'geojson';
 import { insetPolygonVariable, polygonAreaSqm } from './envelope';
 import { allowedHeightByOppositeRoad } from '../rules/engine';
 
@@ -132,6 +132,162 @@ export function slopedHeightBands(
 /** The lowest (most restrictive) cap across all bands - the real binding ceiling for a uniform design height. */
 export function worstBandCapHeightM(bands: HeightBand[]): number {
   return bands.reduce((min, b) => Math.min(min, b.capHeightM), Infinity);
+}
+
+/**
+ * Perpendicular distance from `point` to the INFINITE line through edge (a, b),
+ * not just the segment - a vertex far beyond the road-facing edge's own extent
+ * (e.g. the far corner of a long frontage) still measures against that edge's
+ * line, matching the half-plane convention insetPolygonVariable already uses
+ * elsewhere in this file. Extends the edge `far` meters each way first so
+ * turf.pointToLineDistance (which measures to the nearest point on the given
+ * LineString, not a true infinite line) can't clamp to a segment endpoint.
+ */
+function perpendicularDistanceToEdgeLineM(point: Position, a: Position, b: Position): number {
+  const edgeBearingRaw = turf.bearing(turf.point(a), turf.point(b));
+  const edgeBearing = Number.isFinite(edgeBearingRaw) ? edgeBearingRaw : 0;
+  const far = 5000; // meters - see insetPolygonVariable for the same convention
+  const aExt = turf.transformTranslate(turf.point(a), far, edgeBearing + 180, { units: 'meters' }).geometry
+    .coordinates;
+  const bExt = turf.transformTranslate(turf.point(b), far, edgeBearing, { units: 'meters' }).geometry.coordinates;
+  return turf.pointToLineDistance(turf.point(point), turf.lineString([aExt, bExt]), { units: 'meters' });
+}
+
+/**
+ * The EXACT ข้อ 49 cap at every vertex of `footprint`, rather than the
+ * stepped-band approximation above: for each vertex, the true rule is height
+ * <= 2x the distance to the opposite curb of the NEAREST public road, which
+ * for a vertex near road group g is g.setbackM + g.rowWidthM (edge to
+ * opposite curb) plus that vertex's own perpendicular depth behind g's
+ * road-facing edge. Taking the min across every road group at every vertex
+ * (rather than pre-assigning each vertex to one group's zone, the way
+ * slopedHeightBandsMultiRoad does for its stepped bands) means this is exact
+ * for any number of roads/edges, not just the two-parallel-roads case the
+ * zone-split is scoped to. Used to drive the continuous sloped mesh
+ * (buildSlopedRoofMesh) - the stepped bands above remain the rendering
+ * fallback and the source of truth for floor-count capping.
+ */
+export function vertexHeightCapsM(footprint: Feature<Polygon>, roadGroups: RoadGroup[]): number[] {
+  const ring = footprint.geometry.coordinates[0];
+  const edgeCount = ring.length - 1;
+  const groups = roadGroups.filter((g) => g.edgeIndices.some((i) => i >= 0 && i < edgeCount));
+
+  return ring.map((vertex) => {
+    if (groups.length === 0) return Infinity;
+    let worstForVertex = Infinity;
+    for (const g of groups) {
+      for (const edgeIdx of g.edgeIndices) {
+        if (edgeIdx < 0 || edgeIdx >= edgeCount) continue;
+        const depthBehindEdgeM = perpendicularDistanceToEdgeLineM(vertex, ring[edgeIdx], ring[edgeIdx + 1]);
+        const capM = allowedHeightByOppositeRoad(g.setbackM + g.rowWidthM + depthBehindEdgeM);
+        worstForVertex = Math.min(worstForVertex, capM);
+      }
+    }
+    return worstForVertex;
+  });
+}
+
+/** The lowest (most restrictive) per-vertex cap - the exact-model counterpart to worstBandCapHeightM. */
+export function worstVertexCapHeightM(vertexCapsM: number[]): number {
+  return vertexCapsM.reduce((min, c) => Math.min(min, c), Infinity);
+}
+
+export interface SlopedRoofMesh {
+  /** Flat [lng, lat, heightM] triples, 3 per triangle (roof triangles first, then wall triangles). */
+  positions: Float64Array;
+  triangleCount: number;
+  /** How many of triangleCount's triangles (from the start) are roof, not wall. */
+  roofTriangleCount: number;
+}
+
+/**
+ * Builds a continuous sloped-roof mesh for `footprint`: a roof surface whose
+ * height at every ORIGINAL vertex is exactly its ข้อ 49 cap (clamped to the
+ * proposed design height, so a design that clears the cap everywhere still
+ * renders as the flat volume it actually is), plus vertical wall triangles
+ * down to the ground so the roof reads as a solid massing, not a floating
+ * surface. Triangulated via turf.tesselate (earcut) - for a simple polygon
+ * (no self-intersection, no holes) this is documented to reuse the ring's own
+ * vertices rather than inserting new ones, which is what lets each triangle
+ * vertex be looked up directly against the per-vertex cap computed above
+ * instead of needing to interpolate a height for a synthesized point.
+ *
+ * Returns null (rather than throwing) on anything this can't handle - an
+ * exotic/degenerate footprint where tesselate produces an unexpected vertex,
+ * or a tesselation failure - so the caller can fall back to the proven
+ * stepped-band rendering. This is the ONLY entry point here meant to be
+ * called from rendering code; the floor-count/FAR math never depends on it.
+ *
+ * `proposedHeightM` and the resulting roof heights are absolute - measured
+ * from the plot's own grade, not from `baseHeightM` - since that's what ข้อ 49
+ * itself measures against. `baseHeightM` only moves where the WALL triangles
+ * start (0 for a volume that rises from the ground; a podium's own height for
+ * a tower sitting on top of it), so a tower doesn't grow a second set of
+ * walls down through the podium volume it's actually resting on.
+ */
+export function buildSlopedRoofMesh(
+  footprint: Feature<Polygon>,
+  roadGroups: RoadGroup[],
+  proposedHeightM: number,
+  baseHeightM = 0
+): SlopedRoofMesh | null {
+  try {
+    const ring = footprint.geometry.coordinates[0];
+    const caps = vertexHeightCapsM(footprint, roadGroups);
+    const heightAt = new Map<string, number>();
+    const keyOf = (p: Position) => `${p[0].toFixed(9)},${p[1].toFixed(9)}`;
+    ring.forEach((p, i) => {
+      const capM = caps[i];
+      const effectiveM = Number.isFinite(capM) ? Math.min(proposedHeightM, capM) : proposedHeightM;
+      heightAt.set(keyOf(p), Math.max(baseHeightM, effectiveM));
+    });
+
+    const heightOf = (p: Position): number => {
+      const h = heightAt.get(keyOf(p));
+      if (h === undefined) throw new Error('tesselate produced a vertex not on the original ring');
+      return h;
+    };
+
+    const triangles = turf.tesselate(footprint);
+    if (!triangles.features.length) return null;
+
+    const roofCount = triangles.features.length;
+    const wallEdgeCount = ring.length - 1;
+    const totalTriangles = roofCount + wallEdgeCount * 2;
+    const positions = new Float64Array(totalTriangles * 3 * 3);
+    let o = 0;
+    const push = (p: Position, heightM: number) => {
+      positions[o++] = p[0];
+      positions[o++] = p[1];
+      positions[o++] = heightM;
+    };
+
+    for (const tri of triangles.features) {
+      const [a, b, c] = tri.geometry.coordinates[0];
+      push(a, heightOf(a));
+      push(b, heightOf(b));
+      push(c, heightOf(c));
+    }
+
+    for (let i = 0; i < wallEdgeCount; i++) {
+      const a = ring[i];
+      const b = ring[i + 1];
+      const aH = heightOf(a);
+      const bH = heightOf(b);
+      // two triangles forming the (generally non-planar, since aH != bH is
+      // the common case) quad from baseHeightM up to the sloped roof edge
+      push(a, baseHeightM);
+      push(b, baseHeightM);
+      push(b, bH);
+      push(a, baseHeightM);
+      push(b, bH);
+      push(a, aH);
+    }
+
+    return { positions, triangleCount: totalTriangles, roofTriangleCount: roofCount };
+  } catch {
+    return null;
+  }
 }
 
 export interface RoadGroup {

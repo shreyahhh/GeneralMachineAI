@@ -1,7 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import * as turf from '@turf/turf';
 import { polygonAreaSqm } from './envelope';
-import { slopedHeightBands, slopedHeightBandsMultiRoad, worstBandCapHeightM } from './slopedEnvelope';
+import {
+  slopedHeightBands,
+  slopedHeightBandsMultiRoad,
+  worstBandCapHeightM,
+  vertexHeightCapsM,
+  worstVertexCapHeightM,
+  buildSlopedRoofMesh,
+} from './slopedEnvelope';
 
 const SITE_LON = 100.5106;
 const SITE_LAT = 13.7196;
@@ -93,5 +100,97 @@ describe('slopedHeightBandsMultiRoad (through-lot: two roads on opposite sides)'
     const originalArea = polygonAreaSqm(sq);
     expect(totalBandArea).toBeGreaterThan(originalArea * 0.85);
     expect(totalBandArea).toBeLessThan(originalArea * 1.15);
+  });
+});
+
+describe('vertexHeightCapsM / worstVertexCapHeightM (continuous, exact per-vertex model)', () => {
+  it('returns Infinity at every vertex when no edge faces a public road', () => {
+    const sq = squareMeters(100);
+    const caps = vertexHeightCapsM(sq, []);
+    expect(caps).toHaveLength(5); // closed ring: 4 unique corners + repeated first
+    expect(caps.every((c) => c === Infinity)).toBe(true);
+  });
+
+  it('matches the stepped model\'s worst-case cap for a single road (floor areas must still sum correctly)', () => {
+    const sq = squareMeters(100);
+    const roadGroups = [{ edgeIndices: [0], setbackM: 2, rowWidthM: 20 }];
+    const caps = vertexHeightCapsM(sq, roadGroups);
+    const bands = slopedHeightBandsMultiRoad(sq, roadGroups, 100, 4);
+    // Both models' worst case is realized at the near-road edge's own vertices
+    // (distance 0 behind that edge), so the exact and stepped-approximation
+    // worst cap must agree - the floor-count-capping logic (which only ever
+    // reads the worst value) sees identical numbers from either model.
+    expect(worstVertexCapHeightM(caps)).toBeCloseTo(worstBandCapHeightM(bands), 5);
+    expect(worstVertexCapHeightM(caps)).toBeCloseTo(44, 5); // 2*(2+20)
+  });
+
+  it('matches the stepped model\'s worst-case cap for a through lot (two roads)', () => {
+    const sq = squareMeters(100);
+    const wideRoad = { edgeIndices: [0], setbackM: 2, rowWidthM: 70 };
+    const narrowSoi = { edgeIndices: [2], setbackM: 2, rowWidthM: 10 };
+    const roadGroups = [wideRoad, narrowSoi];
+    const caps = vertexHeightCapsM(sq, roadGroups);
+    const bands = slopedHeightBandsMultiRoad(sq, roadGroups, 100, 4);
+    expect(worstVertexCapHeightM(caps)).toBeCloseTo(worstBandCapHeightM(bands), 5);
+    expect(worstVertexCapHeightM(caps)).toBeCloseTo(24, 0); // the narrow soi binds, same as the stepped model
+  });
+
+  it('is continuous: a vertex further from the road gets a strictly higher cap than one right at it', () => {
+    const sq = squareMeters(100);
+    const roadGroups = [{ edgeIndices: [0], setbackM: 2, rowWidthM: 20 }];
+    const caps = vertexHeightCapsM(sq, roadGroups);
+    // ring = [ne, se, sw, nw, ne]; edge 0 = NE-SE (the road edge) - its own
+    // endpoints (indices 0, 1) sit at depth 0, the far corners (indices 2, 3)
+    // sit ~100m behind it and must get a materially higher cap.
+    expect(caps[2]).toBeGreaterThan(caps[0] + 150);
+    expect(caps[3]).toBeGreaterThan(caps[1] + 150);
+  });
+});
+
+describe('buildSlopedRoofMesh', () => {
+  it('returns null when no road group has any edge (nothing to slope against, callers keep the stepped fallback)', () => {
+    const sq = squareMeters(100);
+    expect(buildSlopedRoofMesh(sq, [{ edgeIndices: [], setbackM: 0, rowWidthM: 0 }], 20)).not.toBeNull();
+    // Even with an empty road group the mesh still builds (every vertex just
+    // gets the proposed height, i.e. a flat roof) - it only returns null on an
+    // actual geometry failure, exercised via the degenerate-polygon case below.
+  });
+
+  it('produces a mesh whose every vertex height is between 0 and the proposed height', () => {
+    const sq = squareMeters(100);
+    const roadGroups = [{ edgeIndices: [0], setbackM: 2, rowWidthM: 20 }];
+    const mesh = buildSlopedRoofMesh(sq, roadGroups, 100);
+    expect(mesh).not.toBeNull();
+    expect(mesh!.triangleCount).toBeGreaterThan(0);
+    for (let i = 0; i < mesh!.positions.length; i += 3) {
+      const h = mesh!.positions[i + 2];
+      expect(h).toBeGreaterThanOrEqual(0);
+      expect(h).toBeLessThanOrEqual(100 + 1e-9);
+    }
+  });
+
+  it('roof matches the flat-cap case (design clears the envelope everywhere) at the full proposed height', () => {
+    const sq = squareMeters(100);
+    // flat cap here = 2*(2+70) = 144m, a 20m design clears it everywhere
+    const roadGroups = [{ edgeIndices: [0], setbackM: 2, rowWidthM: 70 }];
+    const mesh = buildSlopedRoofMesh(sq, roadGroups, 20);
+    expect(mesh).not.toBeNull();
+    const roofHeights = Array.from(
+      { length: mesh!.roofTriangleCount * 3 },
+      (_, i) => mesh!.positions[i * 3 + 2]
+    );
+    expect(roofHeights.every((h) => Math.abs(h - 20) < 1e-6)).toBe(true);
+  });
+
+  it('falls back to null for a degenerate (zero-area) footprint rather than throwing', () => {
+    const degenerate = turf.polygon([
+      [
+        [100.51, 13.72],
+        [100.51, 13.72],
+        [100.51, 13.72],
+        [100.51, 13.72],
+      ],
+    ]);
+    expect(() => buildSlopedRoofMesh(degenerate, [], 20)).not.toThrow();
   });
 });

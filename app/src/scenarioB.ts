@@ -16,7 +16,7 @@ import {
   solveParkingFloors,
 } from './rules/engine';
 import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorArea } from './geometry/envelope';
-import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
+import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand, type RoadGroup } from './geometry/slopedEnvelope';
 import type { ChecklistItem, ScenarioInput } from './scenario';
 import { DEFAULT_SCENARIO_INPUT, buildRoadModel } from './scenario';
 
@@ -41,6 +41,8 @@ export interface PodiumTowerResult {
   maxAllowedHeightM: number;
   podiumHeightBands: HeightBand[];
   towerHeightBands: HeightBand[];
+  /** Road groups used to derive the height bands - exposed so rendering can also build the continuous sloped mesh from the same data. */
+  roadGroups: RoadGroup[];
   openSpace: { requiredSqm: number; providedAtGradeSqm: number; pass: boolean };
   parking: { requiredSpaces: number; providedSpaces: number; estimatedUnits: number | null; pass: boolean };
   eia: { required: boolean | null };
@@ -332,6 +334,7 @@ export function evaluatePodiumTowerScenario(
     maxAllowedHeightM,
     podiumHeightBands,
     towerHeightBands,
+    roadGroups,
     openSpace: { requiredSqm: requiredOpenSpaceSqm, providedAtGradeSqm: providedOpenSpaceAtGradeSqm, pass: openSpacePass },
     parking: { requiredSpaces, providedSpaces: providedParkingSpaces, estimatedUnits, pass: parkingPass },
     eia,
