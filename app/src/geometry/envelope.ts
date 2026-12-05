@@ -226,3 +226,17 @@ export function floorsFromFloorArea(maxTotalFloorAreaSqm: number, footprintAreaS
   if (footprintAreaSqm <= 0) return 0;
   return Math.max(0, Math.floor(maxTotalFloorAreaSqm / footprintAreaSqm));
 }
+
+// Same as floorsFromFloorArea, but never collapses to 0 floors when there's a
+// real (non-zero) footprint to build on. A FAR budget smaller than one
+// floor's footprint area is a legitimate scenario (e.g. MR33's frontage-gate
+// cap on a very large plot) - the honest response is 1 floor that then fails
+// the FAR/height checks downstream, not a vacuous 0-floor "building" that
+// trivially passes every checklist line (confirmed bug: Designs A/B/C all
+// call floorsFromFloorArea for their initial, FAR-driven floor count, and
+// none of them floored it at 1 the way the sloped-envelope self-cap already
+// does below).
+export function floorsFromFloorAreaAtLeastOne(maxTotalFloorAreaSqm: number, footprintAreaSqm: number): number {
+  if (footprintAreaSqm <= 0) return 0;
+  return Math.max(1, floorsFromFloorArea(maxTotalFloorAreaSqm, footprintAreaSqm));
+}

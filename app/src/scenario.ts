@@ -30,7 +30,7 @@ import {
 import {
   polygonAreaSqm,
   insetPolygonVariable,
-  floorsFromFloorArea,
+  floorsFromFloorAreaAtLeastOne,
   shrinkToArea,
 } from './geometry/envelope';
 import {
@@ -246,7 +246,7 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
     footprintAreaSqm = footprint ? polygonAreaSqm(footprint) : 0;
   }
 
-  let floors = floorsFromFloorArea(far.effectiveMaxFloorAreaSqm, footprintAreaSqm);
+  let floors = floorsFromFloorAreaAtLeastOne(far.effectiveMaxFloorAreaSqm, footprintAreaSqm);
   let heightM = floors * floorToFloorM;
 
   // bma_bylaw_2544 ข้อ 49 is a SLOPED constraint (height <= 2x distance to the

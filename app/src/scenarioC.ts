@@ -16,7 +16,7 @@ import {
   fireTruckAccessSatisfied,
   solveParkingFloors,
 } from './rules/engine';
-import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorArea } from './geometry/envelope';
+import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorAreaAtLeastOne } from './geometry/envelope';
 import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
 import type { ChecklistItem, CourtyardShapeKind, ScenarioInput } from './scenario';
 import { DEFAULT_SCENARIO_INPUT, buildRoadModel } from './scenario';
@@ -322,7 +322,7 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
   }
   let footprintAreaSqm = footprint ? polygonAreaSqm(footprint) : 0;
 
-  let floors = floorsFromFloorArea(far.effectiveMaxFloorAreaSqm, footprintAreaSqm);
+  let floors = floorsFromFloorAreaAtLeastOne(far.effectiveMaxFloorAreaSqm, footprintAreaSqm);
   let heightM = floors * floorToFloorM;
 
   let heightBands = outerFootprint ? slopedHeightBandsMultiRoad(outerFootprint, roadGroups, heightM) : [];

@@ -292,3 +292,31 @@ describe('evaluateCourtyardScenario respects an opted-in FAR bonus (same pipelin
     expect(withBonus.far.effectiveMaxFloorAreaSqm).toBeGreaterThan(withoutBonus.far.effectiveMaxFloorAreaSqm);
   });
 });
+
+function squarePlotC(sideM: number) {
+  const origin = turf.point([100.51, 13.72]);
+  const a = origin.geometry.coordinates;
+  const b = turf.transformTranslate(origin, sideM, 90, { units: 'meters' }).geometry.coordinates;
+  const c = turf.transformTranslate(turf.point(b), sideM, 0, { units: 'meters' }).geometry.coordinates;
+  const d = turf.transformTranslate(origin, sideM, 0, { units: 'meters' }).geometry.coordinates;
+  return turf.polygon([[a, b, c, d, a]]);
+}
+
+describe('evaluateCourtyardScenario never collapses to 0 floors on a frontage-gate-capped huge plot', () => {
+  it('floors at 1, not 0, when the footprint exceeds the FAR budget (same bug class as Designs A/B)', () => {
+    // Design C's footprint is a thin perimeter ring around a carved-out
+    // courtyard, so it needs a much bigger plot than A/B's solid footprint
+    // to independently push past the same 9999 sqm frontage-gate cap.
+    const huge = evaluateCourtyardScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      plot: squarePlotC(300),
+      roadFacingEdgeIndices: [0],
+      roadRowWidthM: 8,
+      secondaryRoadFacingEdgeIndices: undefined,
+      secondaryRoadRowWidthM: undefined,
+    });
+    expect(huge.far.effectiveMaxFloorAreaSqm).toBe(9999);
+    expect(huge.footprintAreaSqm).toBeGreaterThan(huge.far.effectiveMaxFloorAreaSqm);
+    expect(huge.floors).toBeGreaterThanOrEqual(1);
+  });
+});

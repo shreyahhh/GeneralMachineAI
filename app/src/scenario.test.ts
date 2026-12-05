@@ -1,5 +1,16 @@
 import { describe, it, expect } from 'vitest';
+import * as turf from '@turf/turf';
+import type { Feature, Polygon } from 'geojson';
 import { evaluateScenario, DEFAULT_SCENARIO_INPUT, DEFAULT_ASSUMPTIONS } from './scenario';
+
+function squarePlot(sideM: number): Feature<Polygon> {
+  const origin = turf.point([100.51, 13.72]);
+  const a = origin.geometry.coordinates;
+  const b = turf.transformTranslate(origin, sideM, 90, { units: 'meters' }).geometry.coordinates;
+  const c = turf.transformTranslate(turf.point(b), sideM, 0, { units: 'meters' }).geometry.coordinates;
+  const d = turf.transformTranslate(origin, sideM, 0, { units: 'meters' }).geometry.coordinates;
+  return turf.polygon([[a, b, c, d, a]]);
+}
 
 describe('evaluateScenario (through-lot default site: Krung Thon Buri Road to Soi Krung Thonburi 6)', () => {
   const r = evaluateScenario();
@@ -178,6 +189,31 @@ describe('evaluateScenario respects editable assumptions', () => {
     expect(extreme.parkingFloors).toBeLessThanOrEqual(extreme.floors);
     expect(extreme.parking.providedSpaces).toBeGreaterThanOrEqual(extreme.parking.requiredSpaces);
     expect(extreme.parking.requiredSpaces).toBe(extreme.parking.estimatedUnits);
+  });
+
+  it('never collapses to 0 floors on a huge plot whose single-floor footprint exceeds a frontage-gate-capped FAR budget', () => {
+    // Regression: a 200x200m plot behind a narrow (8m) road is way past the
+    // zoning FAR's own 10,000 sqm XL threshold, so MR33's road-frontage gate
+    // caps effectiveMaxFloorAreaSqm at 9999 sqm - smaller than even ONE
+    // floor's worth of this plot's footprint. floorsFromFloorArea used to
+    // floor that at 0, producing a vacuous "building" where FAR/height/open
+    // space all trivially "passed" against nothing. It must now floor at 1
+    // and let the FAR check fail honestly instead.
+    const huge = evaluateScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      plot: squarePlot(200),
+      roadFacingEdgeIndices: [0],
+      roadRowWidthM: 8,
+      secondaryRoadFacingEdgeIndices: undefined,
+      secondaryRoadRowWidthM: undefined,
+    });
+    expect(huge.far.mr33FrontageCapSqm).toBe(9999);
+    expect(huge.far.effectiveMaxFloorAreaSqm).toBe(9999);
+    expect(huge.footprintAreaSqm).toBeGreaterThan(huge.far.effectiveMaxFloorAreaSqm);
+    expect(huge.floors).toBeGreaterThanOrEqual(1);
+    const farItem = huge.checklist[0];
+    expect(farItem.label.startsWith('FAR:')).toBe(true);
+    expect(farItem.pass).toBe(false);
   });
 
 });

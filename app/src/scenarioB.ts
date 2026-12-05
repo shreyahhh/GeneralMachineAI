@@ -15,7 +15,7 @@ import {
   fireTruckAccessSatisfied,
   solveParkingFloors,
 } from './rules/engine';
-import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorArea } from './geometry/envelope';
+import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorAreaAtLeastOne } from './geometry/envelope';
 import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand, type RoadGroup } from './geometry/slopedEnvelope';
 import type { ChecklistItem, ScenarioInput } from './scenario';
 import { DEFAULT_SCENARIO_INPUT, buildRoadModel } from './scenario';
@@ -130,7 +130,7 @@ export function evaluatePodiumTowerScenario(
   // rules/engine.ts). maxPodiumFloorsIfAllFar is a safe upper bound for the
   // scan: devoting the ENTIRE FAR budget to podium-footprint floors is the
   // most podium floors that could ever be justified.
-  const maxPodiumFloorsIfAllFar = floorsFromFloorArea(far.effectiveMaxFloorAreaSqm, podiumFootprintAreaSqm);
+  const maxPodiumFloorsIfAllFar = floorsFromFloorAreaAtLeastOne(far.effectiveMaxFloorAreaSqm, podiumFootprintAreaSqm);
   const requiredSpacesFor = (areaSqm: number) =>
     isResidential
       ? parkingSpacesRequired(
@@ -157,7 +157,7 @@ export function evaluatePodiumTowerScenario(
   let parkingFloorAreaSqm = podiumFloors * podiumFootprintAreaSqm;
   let upperFloorAreaSqm = Math.max(0, far.effectiveMaxFloorAreaSqm - parkingFloorAreaSqm);
 
-  let towerFloors = floorsFromFloorArea(upperFloorAreaSqm, towerFootprintAreaSqm);
+  let towerFloors = floorsFromFloorAreaAtLeastOne(upperFloorAreaSqm, towerFootprintAreaSqm);
   let towerHeightM = towerFloors * floorToFloorM;
   let podiumHeightM = podiumFloors * floorToFloorM;
   let totalHeightM = podiumHeightM + towerHeightM;
@@ -200,7 +200,7 @@ export function evaluatePodiumTowerScenario(
       providedParkingSpaces =
         parkingAreaPerSpaceSqm > 0 ? Math.floor(parkingFloorAreaSqm / parkingAreaPerSpaceSqm) : 0;
       upperFloorAreaSqm = Math.max(0, far.effectiveMaxFloorAreaSqm - parkingFloorAreaSqm);
-      towerFloors = floorsFromFloorArea(upperFloorAreaSqm, towerFootprintAreaSqm);
+      towerFloors = floorsFromFloorAreaAtLeastOne(upperFloorAreaSqm, towerFootprintAreaSqm);
       towerHeightM = towerFloors * floorToFloorM;
     }
   }

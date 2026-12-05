@@ -19,6 +19,13 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: fixed a 0-floor degeneracy bug found while sync-auditing "does everything update correctly"
+
+- Asked directly to check that every stat stays in sync when changing the design in any way. While stress-testing that with a huge plot behind a narrow (8m) road, found Designs A and B silently reporting "0 sqm FAR, 0 floors, 0.0m height" with every checklist line trivially "passing" - a vacuous empty "building," not a real result.
+- Root cause: `floorsFromFloorArea()` floors at 0 whenever the FAR budget (here capped at 9999 sqm by MR33's road-frontage gate) is smaller than even one floor's worth of footprint - the same bug class this project had already fixed once elsewhere (the sloped-envelope self-cap, which already floors at 1), just never applied to this specific function. Design C happened not to show it in the original repro only because its footprint is a thin perimeter ring around a carved-out courtyard, not because its code path was protected - confirmed by reproducing the same degeneracy on a big-enough plot for Design C too.
+- Fixed with a new `floorsFromFloorAreaAtLeastOne()` helper (floors at 1, not 0, whenever a real non-zero footprint exists), applied at all 5 call sites across Designs A/B/C, leaving the original `floorsFromFloorArea` and its existing test untouched.
+- 5 new regression tests (one per design, plus 2 on the helper itself) reproducing the exact degenerate combination and asserting floors >= 1 and the FAR check now honestly fails. 150 tests passing, `tsc -b` and production build clean. Verified live against the running dev server (0 console errors) that Design A now reports "FAR: 27301 / 9999 sqm, pass: false" instead of vacuously passing.
+
 ## Milestone: full checklist re-audit, plus a real crash found and fixed in the FAR bonus feature
 
 - Re-verified the checklist/calculations across every Design (A/B/C) x building type combination directly on production - every number cross-checks correctly, 0 console errors.

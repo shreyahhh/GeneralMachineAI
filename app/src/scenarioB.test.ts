@@ -1,6 +1,17 @@
 import { describe, it, expect } from 'vitest';
+import * as turf from '@turf/turf';
+import type { Feature, Polygon } from 'geojson';
 import { evaluatePodiumTowerScenario } from './scenarioB';
 import { DEFAULT_SCENARIO_INPUT, DEFAULT_ASSUMPTIONS } from './scenario';
+
+function squarePlot(sideM: number): Feature<Polygon> {
+  const origin = turf.point([100.51, 13.72]);
+  const a = origin.geometry.coordinates;
+  const b = turf.transformTranslate(origin, sideM, 90, { units: 'meters' }).geometry.coordinates;
+  const c = turf.transformTranslate(turf.point(b), sideM, 0, { units: 'meters' }).geometry.coordinates;
+  const d = turf.transformTranslate(origin, sideM, 0, { units: 'meters' }).geometry.coordinates;
+  return turf.polygon([[a, b, c, d, a]]);
+}
 
 describe('evaluatePodiumTowerScenario (Design B - podium + tower)', () => {
   const r = evaluatePodiumTowerScenario();
@@ -106,5 +117,24 @@ describe('evaluatePodiumTowerScenario - same extreme-assumption regressions as D
     });
     expect(r.parkingFloorAreaSqm).toBeCloseTo(r.podiumFloors * r.podiumFootprintAreaSqm, 0);
     expect(r.parking.providedSpaces).toBeGreaterThanOrEqual(0);
+  });
+
+  it('never collapses the tower to 0 floors on a huge plot whose footprint exceeds a frontage-gate-capped FAR budget', () => {
+    // Same bug class as the Design A regression in scenario.test.ts: a huge
+    // plot behind a narrow (8m) road gets its FAR budget capped at 9999 sqm
+    // by MR33's road-frontage gate, smaller than a single floor's worth of
+    // tower footprint. towerFloors used to floor that at 0 (a 0-floor tower
+    // with every check vacuously passing); it must now floor at 1.
+    const huge = evaluatePodiumTowerScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      plot: squarePlot(200),
+      roadFacingEdgeIndices: [0],
+      roadRowWidthM: 8,
+      secondaryRoadFacingEdgeIndices: undefined,
+      secondaryRoadRowWidthM: undefined,
+    });
+    expect(huge.far.effectiveMaxFloorAreaSqm).toBe(9999);
+    expect(huge.towerFootprintAreaSqm).toBeGreaterThan(0);
+    expect(huge.towerFloors).toBeGreaterThanOrEqual(1);
   });
 });

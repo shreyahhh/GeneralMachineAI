@@ -6,6 +6,7 @@ import {
   insetPolygonVariable,
   maxFloorsForHeight,
   floorsFromFloorArea,
+  floorsFromFloorAreaAtLeastOne,
   setEdgeLengthM,
 } from './envelope';
 
@@ -121,5 +122,21 @@ describe('maxFloorsForHeight / floorsFromFloorArea', () => {
   it('derives floor count from max floor area divided by footprint area', () => {
     expect(floorsFromFloorArea(12000, 800)).toBe(15);
     expect(floorsFromFloorArea(12000, 0)).toBe(0);
+  });
+
+  it('floorsFromFloorAreaAtLeastOne floors at 1, not 0, when a real footprint exceeds the FAR budget', () => {
+    // A tiny, frontage-gate-capped FAR budget against a huge footprint - the
+    // plain version silently collapses to a vacuous 0-floor "building".
+    expect(floorsFromFloorArea(9999, 23076)).toBe(0);
+    expect(floorsFromFloorAreaAtLeastOne(9999, 23076)).toBe(1);
+  });
+
+  it('floorsFromFloorAreaAtLeastOne still returns 0 for a zero/negative footprint', () => {
+    expect(floorsFromFloorAreaAtLeastOne(12000, 0)).toBe(0);
+    expect(floorsFromFloorAreaAtLeastOne(12000, -5)).toBe(0);
+  });
+
+  it('floorsFromFloorAreaAtLeastOne matches the plain version whenever it already yields >= 1', () => {
+    expect(floorsFromFloorAreaAtLeastOne(12000, 800)).toBe(15);
   });
 });
