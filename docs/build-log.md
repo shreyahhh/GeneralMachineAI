@@ -19,6 +19,13 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: fixed the massing's colors shifting with zoom level - made it fully opaque
+
+- Reported right after the premultiplied-alpha fix: "the shades keep on changing when I zoom in and out." Measured it directly (a pixel-scanning script across 3 zoom-level screenshots of the same design) before touching anything - confirmed a real, reproducible ~15-20 RGB-unit shift in average building color purely from zooming, nothing else changed.
+- Root cause: both the custom mesh layer and the regular `envelope-extrusion` fill-extrusion layer (used for Design C) were still translucent (alpha 0.85), so whatever map content renders underneath always shows through - and that content changes completely with zoom (tile LOD, nearby buildings, labels).
+- Fixed by making both fully opaque (alpha/opacity = 1). Verified by sampling exact roof/wall pixel colors across the same 3 zoom levels - now pixel-identical to the shader's own color constants at every zoom level, with zero deviation.
+- `tsc --noEmit` clean, all 150 tests pass, production build clean, 0 console errors.
+
 ## Milestone: fixed a premultiplied-alpha blending bug washing out the massing's colors
 
 - Reported right after the crease fix: "the shades are still wrong." Sampled actual rendered pixel colors (not assumption) and found the custom WebGL mesh layer's fragment shader was outputting non-premultiplied color while MapLibre has `gl.blendFunc(ONE, ONE_MINUS_SRC_ALPHA)` active for custom layers, which expects premultiplied input - the mismatch made colors render lighter/washed-out than intended, by an amount that depends on whatever's underneath.

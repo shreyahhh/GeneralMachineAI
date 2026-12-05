@@ -658,7 +658,11 @@ function App() {
           'fill-extrusion-color': '#2b6cb0',
           'fill-extrusion-height': ['get', 'topM'],
           'fill-extrusion-base': ['get', 'baseM'],
-          'fill-extrusion-opacity': 0.85,
+          // Opaque - a translucent extrusion shows whatever map content is
+          // behind it, which changes with zoom/pan, making the same massing
+          // read as a different shade for no design-related reason (same
+          // bug confirmed and fixed in the custom mesh layer's own shader).
+          'fill-extrusion-opacity': 1,
         },
       });
 
