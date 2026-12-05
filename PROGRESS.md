@@ -2,6 +2,15 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: side panel rebuilt as a docked sidebar, scroll architecture fixed
+
+Direct report: unable to scroll the side panel properly; make it a real docked side panel, not a floating card.
+
+- Investigated directly: confirmed the panel had real overflow content and that programmatic scrolling worked, but a synthetic test gesture didn't move it - traced to every wheel listener on the page (all correctly scoped to the map, not the whole document) and confirmed on a blank test page that this is a known automation-tooling limitation, not an app bug. Real mouse/trackpad input isn't affected by that limitation.
+- Rebuilt `.panel` as a flush-docked sidebar (full height, crisp border, no floating margin/shadow/rounded corners) and collapsed the previous two overlapping scroll contexts (panel + a separately-scrolling nested edge list, plus an artificial `max-height` margin) down to one clear scrolling region with `overscroll-behavior: contain`.
+- Found and fixed a real latent bug along the way: the comparison table's `nowrap` cells could make it wider than the panel, which (per CSS's own overflow-axis rule) would silently add an unwanted horizontal scrollbar to the whole panel - fixed with an explicit `overflow-x: hidden` on the scroll region and a dedicated horizontal-scroll wrapper just for the table.
+- Verified live: flush-to-edge layout, full content reachable top to bottom, 0 console errors. 107 tests passing (unchanged), `tsc -b` and production build clean.
+
 ## Milestone: hardening pass 2/2 - Condo label + unit count, third design (Courtyard/L-block), 3-way comparison table
 
 - Renamed the residential building-type button to "Condo"; added a "Units" stat to every design's stats row.

@@ -960,6 +960,7 @@ function App() {
         </button>
       </div>
       <div className="panel">
+        <div className="panel-scroll">
         <div className="panel-header">
           <h1>Krung Thon Buri Road</h1>
           <p className="subtitle">
@@ -1202,6 +1203,7 @@ function App() {
           <p className="note" style={{ marginTop: 0 }}>
             All three designs, side by side:
           </p>
+          <div className="comparison-table-wrapper">
           <table className="comparison-table">
             <thead>
               <tr>
@@ -1232,6 +1234,7 @@ function App() {
               ))}
             </tbody>
           </table>
+          </div>
         </section>
 
         <section className="section">
@@ -1257,6 +1260,7 @@ function App() {
             ? 'Custom/edited plot - every figure above is recomputed live from its real shape.'
             : 'Default site positioned from a satellite screenshot, not a surveyed parcel - draw your own above to replace it.'}
         </p>
+        </div>
       </div>
     </div>
   );
