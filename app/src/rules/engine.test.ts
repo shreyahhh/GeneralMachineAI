@@ -155,16 +155,11 @@ describe('computeFarBonus', () => {
     expect(r.totalBonusPercent).toBeCloseTo(20, 5);
   });
 
-  // Regression: confirmed live - the UI patches `{ enabled: true }` alone the
-  // moment a checkbox is first ticked, before the revealed number input has
-  // a value typed into it, so the matching numeric field is genuinely absent
-  // (not just zero) at that instant. `Math.max(0, undefined)` is `NaN`, which
-  // silently propagated through floor count -> height -> the sloped-envelope
-  // geometry engine and crashed there ("distance is required", from turf's
-  // own required-argument check, which treats NaN as equivalent to missing)
-  // - reported live as "if i select any option it just throws this error."
-  // Every category must degrade to "contributes zero bonus" when enabled
-  // with its number missing, never NaN, and must never throw either way.
+  // The UI patches `{ enabled: true }` alone the moment a checkbox is first
+  // ticked, before the revealed number input has a value typed into it, so
+  // the matching numeric field is genuinely absent (not just zero) at that
+  // instant. Every category must degrade to "contributes zero bonus" when
+  // enabled with its number missing, never NaN, and must never throw either way.
   describe('an enabled category with its numeric field missing (the exact first-toggle UI state)', () => {
     it('affordable housing', () => {
       expect(() =>
@@ -329,12 +324,6 @@ describe('solveParkingFloors', () => {
   });
 
   it('does not oscillate for an unrealistically large parking-area-per-space assumption', () => {
-    // Regression: the fixed 2-pass loop this replaced could flip between a
-    // large parkingFloors estimate and 0 forever for a large enough
-    // parking-area assumption, because demand collapses to 0 once
-    // upperFloorAreaSqm is clamped to 0 (reported as "the Floors stat looks
-    // bugged" by a user testing the live UI). The monotonic scan always
-    // settles on a single consistent answer instead.
     const solution = solveParkingFloors(
       10,
       (pf) => pf * 1260,

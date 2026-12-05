@@ -107,9 +107,8 @@ export const MIN_ROOM_HEIGHT = {
   // mr55_2543 ข้อ 22 - legal minimum vertical clearance by room use. The
   // clause's own closing line says "ระยะดิ่งตามวรรคหนึ่งให้วัดจากพื้นถึงพื้น"
   // (measured FLOOR TO FLOOR) - this is already a complete floor-to-floor
-  // figure, not a clear-ceiling-height-excluding-slab figure. An earlier
-  // draft wrongly added a further ~0.6m "structural/MEP" allowance on top of
-  // it, double-counting what the clause already includes. Corrected.
+  // figure, not a clear-ceiling-height-excluding-slab figure that would need
+  // a further structural/MEP allowance added on top.
   residentialFloorToFloorM: 2.6,
   officeFloorToFloorM: 3.0, // same clause, same table, row 2 ("สำนักงาน")
 } as const;
@@ -181,13 +180,9 @@ export const SITE = {
   zone: 'Y.8',
   lat: 13.7196,
   lon: 100.5106,
-  // Superseded 2026-12-04: new default site is a through lot between Krung
-  // Thon Buri Road (main, north edge) and Soi Krung Thonburi 6 (south edge).
   // 77.70m is the user's own satellite property-line-to-property-line
-  // measurement (±3m) at this specific location - a different methodology
-  // than the earlier 73.37m Google-Maps-tool reading at a different point
-  // along the same road. See docs/decisions.md for both measurements and why
-  // the gap between them doesn't change any rule outcome on this site.
+  // measurement (±3m) at this specific location on Krung Thon Buri Road.
+  // See docs/decisions.md.
   roadRowWidthM: 77.7,
   // Soi Krung Thonburi 6 - measured via Google Maps, building-line to
   // building-line.

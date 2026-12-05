@@ -96,13 +96,11 @@ export function evaluatePodiumTowerScenario(
   const bylawOsr = computeBylawOpenSpace(plotAreaSqm, isResidential);
   // Estimate for SIZING the podium only - the real total floor area isn't
   // known yet (it depends on the podium/tower split this estimate itself
-  // feeds into), so this conservatively uses the full FAR ceiling as a stand-
-  // in. Re-derived below against the design's actual realized floor area for
-  // REPORTING, same two-stage pattern scenario.ts (Design A) already uses -
-  // reporting this estimate directly (as an earlier version did) meant the
-  // open-space checklist line never reacted to building type, floor-to-floor,
-  // or anything else that changes the real floor area, since the FAR ceiling
-  // itself doesn't depend on any of those.
+  // feeds into), so this conservatively uses the full FAR ceiling as a
+  // stand-in. Re-derived below against the design's actual realized floor
+  // area for REPORTING, same two-stage pattern scenario.ts (Design A) uses,
+  // so the open-space checklist line reacts to building type, floor-to-floor,
+  // and anything else that changes the real floor area.
   const requiredOpenSpaceSqmForSizing = worstCaseOpenSpace([
     computeZoningOsr(far.effectiveMaxFloorAreaSqm),
     bylawOsr,
@@ -125,11 +123,10 @@ export function evaluatePodiumTowerScenario(
   // FAR budget before sizing the tower - solveParkingFloors finds the
   // smallest podium-floor count whose supply covers demand for whatever
   // budget is left, which is monotonic in both directions so it can't
-  // oscillate the way a fixed-pass loop could for an unusual parking-area
-  // assumption (confirmed bug, same root cause as Design A's - see
-  // rules/engine.ts). maxPodiumFloorsIfAllFar is a safe upper bound for the
-  // scan: devoting the ENTIRE FAR budget to podium-footprint floors is the
-  // most podium floors that could ever be justified.
+  // oscillate for an unusual parking-area assumption. maxPodiumFloorsIfAllFar
+  // is a safe upper bound for the scan: devoting the ENTIRE FAR budget to
+  // podium-footprint floors is the most podium floors that could ever be
+  // justified.
   const maxPodiumFloorsIfAllFar = floorsFromFloorAreaAtLeastOne(far.effectiveMaxFloorAreaSqm, podiumFootprintAreaSqm);
   const requiredSpacesFor = (areaSqm: number) =>
     isResidential
@@ -185,10 +182,9 @@ export function evaluatePodiumTowerScenario(
   // ข้อ 49. Podium first (it sets the base the tower's absolute height adds
   // to), then the tower against what's left of the cap above that base.
   // Never cap below 1 floor each - a podium or tower that collapses to 0
-  // floors isn't a compliant design, it's not a design (confirmed bug: a
-  // large enough floor-to-floor assumption could drive this to 0 and get
-  // stuck there, with every checklist line trivially "passing" an empty
-  // building). Floor at 1 and let the height check fail honestly instead.
+  // floors isn't a compliant design, it's not a design, and every checklist
+  // line would then trivially "pass" an empty building. Floor at 1 and let
+  // the height check fail honestly instead.
   if (podiumFootprint && podiumHeightM > podiumCapM && floorToFloorM > 0) {
     const cappedPodiumFloors = Math.max(1, Math.floor(podiumCapM / floorToFloorM));
     if (cappedPodiumFloors < podiumFloors) {

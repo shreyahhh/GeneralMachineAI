@@ -52,13 +52,10 @@ describe('evaluateScenario (through-lot default site: Krung Thon Buri Road to So
   });
 
   it('MR33 ข้อ 4 floors neighbor-edge setbacks at 6m too, not just road-facing ones, once high-rise/XL', () => {
-    // Earlier draft only applied the 6m high-rise floor via effectiveRoadSetback
-    // on road-facing edges, leaving neighbor edges at their smaller ordinary
-    // (perimeter/opening) setback - a real gap against ข้อ 4's "every property
-    // line or public road" wording. The default site isn't high-rise/XL with
-    // the real 4m soi width, so this test forces that classification directly
-    // (a wider soi lifts the sloped height cap enough to clear the XL
-    // floor-area threshold) to keep the behavior covered.
+    // The default site isn't high-rise/XL with the real 4m soi width, so
+    // this test forces that classification directly (a wider soi lifts the
+    // sloped height cap enough to clear the XL floor-area threshold) to
+    // keep the behavior covered.
     const highRise = evaluateScenario({ ...DEFAULT_SCENARIO_INPUT, secondaryRoadRowWidthM: 10 });
     expect(highRise.classification.isHighRiseOrXl).toBe(true);
     const neighborEdgeIndices = highRise.setbacksByEdge
@@ -95,9 +92,6 @@ describe('evaluateScenario (through-lot default site: Krung Thon Buri Road to So
   });
 
   it('nets parking floor area out of the FAR budget by reserving lower floors, same as Design B', () => {
-    // Earlier draft marked Design A's parking checklist item "pass" unconditionally,
-    // without modeling where parking actually goes. Now it reserves the bottom N
-    // floors of the same slim footprint for parking and genuinely checks capacity.
     expect(r.parkingFloors).toBeGreaterThan(0);
     expect(r.upperFloorAreaSqm).toBeLessThan(r.totalFloorAreaSqm);
     expect(r.parking.providedSpaces).toBeGreaterThanOrEqual(r.parking.requiredSpaces);
@@ -160,12 +154,10 @@ describe('evaluateScenario respects editable assumptions', () => {
   });
 
   it('never self-caps below 1 floor, even when floor-to-floor is far too tall to fit under the envelope at all', () => {
-    // Regression: self-capping used to floor at Math.max(0, ...), so a large
-    // enough floor-to-floor assumption drove floors to 0 - reported live as
-    // "I kept increasing floor-to-floor and it went back to 0 and got stuck."
     // A 0-floor building isn't a compliant design, it's not a design: every
-    // checklist line (including height) trivially "passed" an empty building.
-    // It should instead floor at 1 and let the height check fail honestly.
+    // checklist line (including height) would trivially "pass" an empty
+    // building. It should instead floor at 1 and let the height check fail
+    // honestly.
     const extreme = evaluateScenario({
       ...DEFAULT_SCENARIO_INPUT,
       assumptions: { ...DEFAULT_ASSUMPTIONS, floorToFloorM: 100 },
@@ -178,9 +170,6 @@ describe('evaluateScenario respects editable assumptions', () => {
   });
 
   it('does not oscillate the parking-floor count for an unrealistically large parking-area assumption', () => {
-    // Regression: the old 2-pass parking loop could flip between a large
-    // parkingFloors estimate and 0 depending on where the fixed pass count
-    // happened to land, reported live as "Floors ... I think it's bugged."
     const extreme = evaluateScenario({
       ...DEFAULT_SCENARIO_INPUT,
       assumptions: { ...DEFAULT_ASSUMPTIONS, parkingAreaPerSpaceSqm: 500 },
@@ -192,13 +181,11 @@ describe('evaluateScenario respects editable assumptions', () => {
   });
 
   it('never collapses to 0 floors on a huge plot whose single-floor footprint exceeds a frontage-gate-capped FAR budget', () => {
-    // Regression: a 200x200m plot behind a narrow (8m) road is way past the
-    // zoning FAR's own 10,000 sqm XL threshold, so MR33's road-frontage gate
-    // caps effectiveMaxFloorAreaSqm at 9999 sqm - smaller than even ONE
-    // floor's worth of this plot's footprint. floorsFromFloorArea used to
-    // floor that at 0, producing a vacuous "building" where FAR/height/open
-    // space all trivially "passed" against nothing. It must now floor at 1
-    // and let the FAR check fail honestly instead.
+    // A 200x200m plot behind a narrow (8m) road is way past the zoning FAR's
+    // own 10,000 sqm XL threshold, so MR33's road-frontage gate caps
+    // effectiveMaxFloorAreaSqm at 9999 sqm - smaller than even ONE floor's
+    // worth of this plot's footprint. Must floor at 1, not 0, and let the
+    // FAR check fail honestly.
     const huge = evaluateScenario({
       ...DEFAULT_SCENARIO_INPUT,
       plot: squarePlot(200),

@@ -97,10 +97,10 @@ export function validateCourtyardShape(courtyard: Feature<Polygon>): PlotValidat
 /**
  * Without at least one road-facing edge, ข้อ 49's opposite-road height cap
  * has nothing to measure against and silently reports an unlimited allowed
- * height (confirmed: slopedHeightBandsMultiRoad returns capHeightM: Infinity
- * when every road group is empty) - not a crash, but a trivially wrong,
- * exploitable result. Required as its own check since it's about the
- * road-edge SELECTION, not the plot geometry itself.
+ * height (slopedHeightBandsMultiRoad returns capHeightM: Infinity when every
+ * road group is empty) - not a crash, but a trivially wrong, exploitable
+ * result. Required as its own check since it's about the road-edge
+ * SELECTION, not the plot geometry itself.
  */
 export function validateRoadSelection(
   roadFacingEdgeIndices: number[],

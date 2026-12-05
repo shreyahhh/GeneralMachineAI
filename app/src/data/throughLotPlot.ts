@@ -1,14 +1,13 @@
 import type { Feature, Polygon } from 'geojson';
 
 /**
- * New default site (2026-12-04): a through lot between Krung Thon Buri Road
- * (main road, north edge) and Soi Krung Thonburi 6 (south edge) - replacing
- * the earlier single-frontage pentagon. 40m wide x 57m deep (~2280 sqm,
- * similar scale to the old default site). Generated with turf geodesic
- * translation from SITE's reference point so real-world edge lengths are
- * accurate. Still a placeholder shape/position, not a surveyed parcel - the
- * exact position is a judgment call made from a satellite screenshot, not
- * cadastral data. See docs/decisions.md.
+ * Default site: a through lot between Krung Thon Buri Road (main road,
+ * north edge) and Soi Krung Thonburi 6 (south edge). 40m wide x 57m deep
+ * (~2280 sqm). Generated with turf geodesic translation from SITE's
+ * reference point so real-world edge lengths are accurate. A placeholder
+ * shape/position, not a surveyed parcel - the exact position is a judgment
+ * call made from a satellite screenshot, not cadastral data. See
+ * docs/decisions.md.
  *
  * Ring order: NW -> NE -> SE -> SW, so:
  *   edge 0 (NW->NE) = north = fronts Krung Thon Buri Road (the main road)

@@ -2,9 +2,8 @@ import type { Feature, Polygon } from 'geojson';
 
 /**
  * A second example plot - a corner-lot quadrilateral fronting two roads
- * (edges 0 and 1), ~1748 sqm. Used to prove the rules+geometry pipeline
- * generalizes beyond the single hardcoded pentagon in samplePlot.ts, ahead
- * of a real plot-drawing UI.
+ * (edges 0 and 1), ~1748 sqm. Used to test that the rules+geometry pipeline
+ * generalizes beyond a single hardcoded plot shape.
  */
 export const SAMPLE_PLOT_CORNER: Feature<Polygon> = {
   type: 'Feature',

@@ -50,10 +50,6 @@ describe('evaluatePodiumTowerScenario (Design B - podium + tower)', () => {
   });
 
   it('sizes the podium (not just the tower) to leave the required open space, same as Design A', () => {
-    // Earlier draft only shrank the tower, leaving the wider podium footprint
-    // too big and failing this check by ~3 sqm on the sample plot. Fixed by
-    // applying the same open-space-driven shrink used in Design A to the
-    // podium itself - this test locks that fix in.
     expect(r.openSpace.providedAtGradeSqm).toBeGreaterThanOrEqual(r.openSpace.requiredSqm);
     expect(r.openSpace.pass).toBe(true);
   });
@@ -66,14 +62,6 @@ describe('evaluatePodiumTowerScenario (Design B - podium + tower)', () => {
 
 describe('evaluatePodiumTowerScenario - open space reacts to building type', () => {
   it('the required open-space figure changes with building type, not just its label', () => {
-    // Regression: requiredOpenSpaceSqm used to be computed once, early, from
-    // the fixed FAR ceiling (far.effectiveMaxFloorAreaSqm) for sizing the
-    // podium, and that SAME sizing-stage estimate was then reported as the
-    // final checklist value - which never changes with building type (the
-    // FAR ceiling doesn't depend on it), so switching Residential <-> Office
-    // left this number frozen while its label text changed underneath it.
-    // Reported live as "building type and design are still not properly
-    // synced." Re-derived from the design's actual realized floor area.
     const residential = evaluatePodiumTowerScenario({ ...DEFAULT_SCENARIO_INPUT, buildingType: 'residential' });
     const office = evaluatePodiumTowerScenario({ ...DEFAULT_SCENARIO_INPUT, buildingType: 'office' });
     expect(office.openSpace.requiredSqm).not.toBeCloseTo(residential.openSpace.requiredSqm, 0);
@@ -107,10 +95,6 @@ describe('evaluatePodiumTowerScenario - same extreme-assumption regressions as D
   });
 
   it('keeps parking supply/demand consistent even when the podium itself gets height-capped', () => {
-    // Regression: parkingFloorAreaSqm/providedParkingSpaces used to be sized
-    // once (before the podium's own ข้อ 49 self-cap could shrink it) and
-    // never re-derived, so a capped podium could report stale parking
-    // numbers inconsistent with its own final floor count.
     const r = evaluatePodiumTowerScenario({
       ...DEFAULT_SCENARIO_INPUT,
       assumptions: { ...DEFAULT_ASSUMPTIONS, floorToFloorM: 20 },
@@ -120,11 +104,10 @@ describe('evaluatePodiumTowerScenario - same extreme-assumption regressions as D
   });
 
   it('never collapses the tower to 0 floors on a huge plot whose footprint exceeds a frontage-gate-capped FAR budget', () => {
-    // Same bug class as the Design A regression in scenario.test.ts: a huge
-    // plot behind a narrow (8m) road gets its FAR budget capped at 9999 sqm
-    // by MR33's road-frontage gate, smaller than a single floor's worth of
-    // tower footprint. towerFloors used to floor that at 0 (a 0-floor tower
-    // with every check vacuously passing); it must now floor at 1.
+    // A huge plot behind a narrow (8m) road gets its FAR budget capped at
+    // 9999 sqm by MR33's road-frontage gate, smaller than a single floor's
+    // worth of tower footprint. Must floor at 1, not 0, so every check can't
+    // vacuously pass a 0-floor tower.
     const huge = evaluatePodiumTowerScenario({
       ...DEFAULT_SCENARIO_INPUT,
       plot: squarePlot(200),

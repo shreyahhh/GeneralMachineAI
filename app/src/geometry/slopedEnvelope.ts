@@ -43,9 +43,8 @@ function safeIntersect(
  * Bylaw 2544 ข้อ 49: height at ANY point of the building <= 2x the horizontal
  * distance from that point to the far curb of the nearest public road. This
  * is a SLOPED constraint (the allowed envelope rises as you move away from
- * the road), not the single flat number the tool used before - that number
- * was only ever correct for the single worst-case point right at the road
- * edge, and nothing rendered the slope itself.
+ * the road), not a single flat number - a flat number is only ever correct
+ * for the single worst-case point right at the road edge.
  *
  * Approximated here as a stepped ziggurat: slice the footprint into
  * `bandCount` strips at increasing distance from the road-facing edges, via
@@ -333,12 +332,9 @@ export function slopedHeightBandsMultiRoad(
   // is the (already-inset) footprint's own ring - insetPolygonVariable's
   // half-plane intersection can change a polygon's vertex/edge count for an
   // irregular (e.g. concave) plot, so an index valid on the original plot
-  // can be out of range here (confirmed via fuzzing: ring[i] was undefined,
-  // throwing "coordinates is required" deep in turf.point). Filtering to
-  // in-range indices, with the footprint's own centroid as a fallback when
-  // none remain, keeps this a graceful approximation instead of a crash -
-  // consistent with this function's own documented scoped-approximation
-  // status for anything other than the simple two-parallel-road case.
+  // can be out of range here. Filtering to in-range indices, with the
+  // footprint's own centroid as a fallback when none remain, keeps this a
+  // graceful approximation instead of a crash.
   const groupMidpoint = (edgeIndices: number[]): [number, number] => {
     const validIndices = edgeIndices.filter((i) => i >= 0 && i < edgeCount);
     if (validIndices.length === 0) {
@@ -368,13 +364,7 @@ export function slopedHeightBandsMultiRoad(
       // depthToNearestOtherM is already measured between FOOTPRINT edge
       // midpoints (post-setback), so half of it is already the correct
       // distance from this footprint edge to the true midline - no further
-      // setback subtraction here. An earlier version subtracted g.setbackM
-      // again, double-counting it and skewing the split toward the other
-      // road's zone by one setback-width; this didn't change any reported
-      // height/floor/pass-fail number (per-zone caps are computed from
-      // setback+road-width directly, independent of zone area), but it put
-      // the rendered 3D step in the wrong place, contradicting this
-      // function's own "exact for two parallel opposite edges" claim.
+      // setback subtraction here.
       const splitExtraM = Math.max(0, depthToNearestOtherM / 2);
 
       const setbacks = Array.from({ length: edgeCount }, (_, e) => (g.edgeIndices.includes(e) ? splitExtraM : 0));

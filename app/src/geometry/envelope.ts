@@ -177,9 +177,8 @@ export function shrinkToArea(
  * so that edge becomes exactly `newLengthM` long, keeping its bearing from
  * vertex i unchanged - lets a user type an exact length for one side of a
  * plot instead of only being able to drag it imprecisely on a small map.
- * This reshapes the polygon the same way dragging that corner would (the
- * NEXT edge's length/bearing changes too, since it shares the moved vertex) -
- * expected behavior for adjusting one corner of an irregular plot, not a bug.
+ * This reshapes the polygon the same way dragging that corner would: the
+ * NEXT edge's length/bearing changes too, since it shares the moved vertex.
  *
  * Returns the original polygon unchanged if edgeIndex is out of range or the
  * requested length isn't a sane positive number.
@@ -232,10 +231,7 @@ export function floorsFromFloorArea(maxTotalFloorAreaSqm: number, footprintAreaS
 // floor's footprint area is a legitimate scenario (e.g. MR33's frontage-gate
 // cap on a very large plot) - the honest response is 1 floor that then fails
 // the FAR/height checks downstream, not a vacuous 0-floor "building" that
-// trivially passes every checklist line (confirmed bug: Designs A/B/C all
-// call floorsFromFloorArea for their initial, FAR-driven floor count, and
-// none of them floored it at 1 the way the sloped-envelope self-cap already
-// does below).
+// trivially passes every checklist line.
 export function floorsFromFloorAreaAtLeastOne(maxTotalFloorAreaSqm: number, footprintAreaSqm: number): number {
   if (footprintAreaSqm <= 0) return 0;
   return Math.max(1, floorsFromFloorArea(maxTotalFloorAreaSqm, footprintAreaSqm));

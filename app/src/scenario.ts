@@ -120,8 +120,7 @@ export interface ScenarioInput {
   /** Optional second road (e.g. a through lot running from a main road to a
    * soi behind it). Each road gets its own Bylaw ข้อ 50 setback tier, and
    * ข้อ 49's sloped height envelope uses whichever road is nearest at each
-   * point - undefined/empty means an ordinary single-road plot, unchanged
-   * from before this was added. */
+   * point - undefined/empty means an ordinary single-road plot. */
   secondaryRoadFacingEdgeIndices?: number[];
   secondaryRoadRowWidthM?: number;
   buildingType: BuildingType;
@@ -140,10 +139,8 @@ export interface ScenarioInput {
 }
 
 /**
- * Default site as of 2026-12-04: a through lot between Krung Thon Buri Road
- * (main road, north) and Soi Krung Thonburi 6 (south) - replacing the earlier
- * single-frontage pentagon (still available as SAMPLE_PLOT/ROAD_FACING_EDGE_INDICES
- * for anything that still wants the old single-road fixture).
+ * Default site: a through lot between Krung Thon Buri Road (main road, north)
+ * and Soi Krung Thonburi 6 (south).
  */
 export const DEFAULT_SCENARIO_INPUT: ScenarioInput = {
   plot: THROUGH_LOT_PLOT,
@@ -190,9 +187,8 @@ export function buildRoadModel(
 }
 
 /**
- * Parameterized so a future plot-drawing UI can pass in a user-drawn polygon
- * and edge selection instead of the hardcoded sample - everything below this
- * point is already generic per-edge geometry, not specific to one plot shape.
+ * Takes a user-drawn polygon and edge selection via ScenarioInput - everything
+ * below this point is generic per-edge geometry, not specific to one plot shape.
  */
 export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT): ScenarioResult {
   const { plot, roadRowWidthM, buildingType } = input;
@@ -208,8 +204,7 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
 
   const ring = plot.geometry.coordinates[0];
   const edgeCount = ring.length - 1;
-  // MR33 ข้อ 4 floors EVERY edge at 6m once high-rise/XL, not just road-facing
-  // ones - an earlier draft only applied the 6m floor via effectiveRoadSetback.
+  // MR33 ข้อ 4 floors EVERY edge at 6m once high-rise/XL, not just road-facing ones.
   const neighborSetbackOrdinary = Math.max(
     perimeterSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M, plotAreaSqm),
     openingSetback(ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M)
@@ -268,11 +263,8 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   if (footprint && heightM > maxAllowedHeightM && floorToFloorM > 0) {
     // Never cap below 1 floor - a building that collapses to 0 floors isn't
     // "compliant," it's not a building, and every check would then trivially
-    // "pass" against nothing (confirmed bug: a large enough floor-to-floor
-    // assumption drove this to 0, and every further increase stayed stuck at
-    // 0 - the map showed nothing and the checklist showed all-green for an
-    // empty design). Floor at 1 and let the height check fail honestly if
-    // even a single floor at this floor-to-floor height doesn't fit.
+    // "pass" against nothing. Floor at 1 and let the height check fail
+    // honestly if even a single floor at this floor-to-floor height doesn't fit.
     const cappedFloors = Math.max(1, Math.floor(maxAllowedHeightM / floorToFloorM));
     if (cappedFloors < floors) {
       floors = cappedFloors;
@@ -286,12 +278,10 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   const classification = classifyBuilding(heightM, totalFloorAreaSqm, footprintAreaSqm);
 
   // Net parking out of the FAR budget by reserving the bottom N floors of this
-  // same slim footprint for parking, rather than leaving parking's location
-  // unmodeled (as an earlier draft did, marking the parking checklist item
-  // "pass" unconditionally). solveParkingFloors finds the smallest parking-
-  // floor count whose supply covers the demand of whatever's left for the
-  // upper use - monotonic in both directions, so unlike the fixed-pass loop
-  // this replaced, it can't oscillate for an unusual parking-area assumption.
+  // same slim footprint for parking. solveParkingFloors finds the smallest
+  // parking-floor count whose supply covers the demand of whatever's left for
+  // the upper use - monotonic in both directions, so it can't oscillate for
+  // an unusual parking-area assumption.
   const requiredSpacesFor = (upperFloorAreaSqm: number) =>
     isResidential
       ? parkingSpacesRequired(

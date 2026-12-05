@@ -264,9 +264,8 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
   }
 
   // Orient the court to the building's own front - the primary road-facing
-  // edge's bearing, taken from the ORIGINAL plot (not the footprint: its
-  // edge indices can differ in count/order from the plot's after insetting,
-  // the same mismatch already found and fixed in slopedHeightBandsMultiRoad).
+  // edge's bearing, taken from the ORIGINAL plot, not the footprint (its
+  // edge indices can differ in count/order from the plot's after insetting).
   // Falls back to 0 (true-north-aligned) if, unusually, no road edge is
   // selected at all - validateRoadSelection normally prevents that in the
   // UI, but this function should still produce something sane either way.

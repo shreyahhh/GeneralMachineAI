@@ -1,11 +1,10 @@
 import type { Feature, Polygon } from 'geojson';
 
 /**
- * Example plot near Krung Thon Buri Road, Khlong San - an irregular pentagon
- * (not a rectangle, per the brief), ~2285 sqm. Generated with turf geodesic
- * translation from a reference point so real-world edge lengths are accurate.
- * This is a placeholder shape for the v1 pipeline, not a surveyed parcel -
- * swap for a user-drawn polygon once the plot-drawing UI lands.
+ * Example plot near Krung Thon Buri Road, Khlong San - an irregular pentagon,
+ * ~2285 sqm. Generated with turf geodesic translation from a reference point
+ * so real-world edge lengths are accurate. A placeholder shape, not a
+ * surveyed parcel.
  */
 export const SAMPLE_PLOT: Feature<Polygon> = {
   type: 'Feature',

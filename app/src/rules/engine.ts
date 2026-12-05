@@ -59,18 +59,11 @@ export interface FarBonusResult {
  */
 /** Reads a numeric field off a FAR-bonus category input, defaulting to 0 for
  * anything that isn't a finite number - a category can be `enabled: true`
- * with its numeric field still absent/undefined the moment the checkbox is
- * first ticked (confirmed live: the UI patches `{ enabled: true }` alone on
- * that first toggle, before the user has typed anything into the revealed
- * number input), and `Math.max(0, undefined)` is `NaN`, not 0. That NaN was
- * silently reaching `computeMaxFloorArea` -> floor count -> height -> the
- * sloped-envelope geometry engine, which has no way to inset a polygon by a
- * NaN distance and threw ("distance is required", from turf's own
- * `!value && value !== 0` style required-argument check, which treats NaN as
- * equivalent to missing). Guarding it here, at the one place every FAR-bonus
- * number is read, fixes the crash for whichever category is enabled first -
- * the UI's own missing default was only one of potentially several ways a
- * caller could hand this function an incomplete input.
+ * with its numeric field still absent/undefined (e.g. the instant a checkbox
+ * is first ticked, before a value has been typed into its number input), and
+ * `Math.max(0, undefined)` is `NaN`, not 0. Guarding it here, at the one
+ * place every FAR-bonus number is read, keeps an incomplete input from
+ * silently propagating a NaN into the floor-area/height/geometry pipeline.
  */
 function numericOrZero(value: number | undefined): number {
   return Number.isFinite(value) ? (value as number) : 0;
@@ -159,13 +152,11 @@ export function computeMaxFloorArea(
   // MR33's frontage gate (ข้อ 2) and 10:1 FAR ceiling (ข้อ 5) both apply ONLY
   // to a building that is itself high-rise or XL (the clause text names both
   // explicitly - see docs/rules.json's road_frontage_gate_for_high_rise_and_xl).
-  // An earlier version applied these unconditionally to every plot, so a
-  // narrow-road plot came back with effectiveMaxFloorAreaSqm: 0 - reporting
-  // that NOTHING can be built, when the law only bars going high-rise/XL
-  // there; an ordinary low-rise building is still fully legal under plain
-  // zoning FAR. If the plot's full zoning entitlement doesn't even reach the
-  // XL floor-area threshold, a low-rise design can use all of it - MR33 never
-  // triggers, frontage width is irrelevant.
+  // A narrow-road plot can still legally build an ordinary low-rise building
+  // under plain zoning FAR; the law only bars going high-rise/XL there. If
+  // the plot's full zoning entitlement doesn't even reach the XL floor-area
+  // threshold, a low-rise design can use all of it - MR33 never triggers,
+  // frontage width is irrelevant.
   //
   // Height-based high-rise status (>=23m) isn't resolvable here - footprint,
   // floor count, and height are all decided downstream of this function, and
@@ -332,10 +323,9 @@ export function perimeterSetback(heightM: number, buildingAreaSqm: number): numb
 
 // MR33 ข้อ 4: once a building is high-rise/XL, EVERY outer edge - not just
 // the ones facing a public road - must sit >=6m from "เขตที่ดินของผู้อื่นหรือ
-// ถนนสาธารณะ" (a neighboring property line OR a public road). An earlier
-// draft only applied this floor to road-facing edges via effectiveRoadSetback
-// and left neighbor-facing edges governed solely by the ordinary Bylaw
-// perimeter/opening setbacks, which can be smaller than 6m - a real bug.
+// ถนนสาธารณะ" (a neighboring property line OR a public road), overriding the
+// ordinary Bylaw perimeter/opening setbacks on neighbor-facing edges when
+// those would otherwise allow something smaller than 6m.
 export function effectiveNeighborSetback(ordinaryNeighborSetbackM: number, isHighRiseOrXl: boolean): number {
   return isHighRiseOrXl ? Math.max(ordinaryNeighborSetbackM, MR33.highRiseSetbackM) : ordinaryNeighborSetbackM;
 }
@@ -363,11 +353,10 @@ export function eiaRequired(unitCount: number, totalFloorAreaSqm: number): boole
   return unitCount >= EIA_TRIGGER.minUnits || totalFloorAreaSqm >= EIA_TRIGGER.minFloorAreaSqm;
 }
 
-// Shared by both designs - previously each inlined this formula separately,
-// which is how they could silently drift apart. Net-to-gross converts the
-// legally-defined GROSS floor area (what FAR/parking ratios are measured
-// against) into an estimate of net sellable/usable area before dividing by
-// an assumed unit size - this is the only place that conversion happens.
+// Shared by every design, so the net-to-gross conversion can't drift apart
+// between them. Net-to-gross converts the legally-defined GROSS floor area
+// (what FAR/parking ratios are measured against) into an estimate of net
+// sellable/usable area before dividing by an assumed unit size.
 export function estimateResidentialUnits(
   grossFloorAreaSqm: number,
   netToGrossFactor: number,
@@ -399,14 +388,13 @@ export interface ParkingFloorSolution {
  * same fixed FAR/floor-area budget, so devoting more floors to parking both
  * INCREASES supply and DECREASES the upper use's own demand for it.
  *
- * Both designs previously used a fixed 2-pass "estimate upper floor area,
- * derive demand, convert to a parking-floor count, repeat" loop. That can
- * OSCILLATE instead of converge for some assumption values (confirmed bug:
- * an unusually high parking-area-per-space assumption flips between a large
- * parkingFloors estimate and 0 every pass, because demand collapses to 0 the
- * moment upperFloorAreaSqm is clamped to 0, which then says 0 parking floors
- * are "enough," which un-clamps upperFloorAreaSqm back up, repeating forever
- * depending on where the fixed pass count happens to stop).
+ * A fixed-pass "estimate upper floor area, derive demand, convert to a
+ * parking-floor count, repeat" loop can OSCILLATE instead of converge for
+ * some assumption values (e.g. an unusually high parking-area-per-space
+ * assumption can flip between a large parkingFloors estimate and 0 from pass
+ * to pass, since demand collapses to 0 the moment upperFloorAreaSqm is
+ * clamped to 0, which then says 0 parking floors are "enough," which
+ * un-clamps upperFloorAreaSqm back up).
  *
  * Demand (required spaces, as a function of parkingFloors) is non-increasing
  * and supply (provided spaces) is non-decreasing in parkingFloors, so a

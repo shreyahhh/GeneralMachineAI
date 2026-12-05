@@ -33,14 +33,14 @@ const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
 // The angled 3D view looks good for reviewing a massing, but at this pitch
 // the extrusion can fully hide a road edge directly behind it from the
-// camera - confirmed live ("unable to see the red lines"). Top view flattens
-// the camera so every edge is visible at once, for picking/checking roads.
+// camera. Top view flattens the camera so every edge is visible at once,
+// for picking/checking roads.
 const CAMERA_3D = { pitch: 55, bearing: -20 };
 const CAMERA_TOP = { pitch: 0, bearing: 0 };
 
 // Terra Draw rejects addFeatures() calls with coordinates more precise than
-// this (confirmed live: "Feature has coordinates with excessive precision") -
-// geodesic-math-derived plots (e.g. THROUGH_LOT_PLOT, built with turf's
+// this ("Feature has coordinates with excessive precision") - geodesic-
+// math-derived plots (e.g. THROUGH_LOT_PLOT, built with turf's
 // translate/distance helpers) routinely have 14+ decimal places, far beyond
 // what a real GPS/map-click coordinate would ever have. Must match the
 // adapter's own `coordinatePrecision` below.
@@ -363,7 +363,7 @@ function roadEdgeFeatures(plot: Feature<Polygon>, mainIndices: number[], seconda
  * roadEdgeFeatures (red=main, orange=secondary, white=unassigned/neighbor) -
  * drawn directly on the map so "Edge 3" in the side list can be matched to
  * the physical edge on screen without guessing, which the side list alone
- * can't do (confirmed hard to tell live: "not clear which road is which edge").
+ * can't do.
  */
 function edgeLabelFeatures(plot: Feature<Polygon>, mainIndices: number[], secondaryIndices: number[]) {
   const ring = plot.geometry.coordinates[0];
@@ -388,7 +388,7 @@ function edgeLabelFeatures(plot: Feature<Polygon>, mainIndices: number[], second
 function loadPlotIntoDraw(draw: TerraDraw, plot: Feature<Polygon>): string | number | null {
   // Round to the adapter's own coordinatePrecision - a geodesic-math-derived
   // plot can carry 14+ decimal places, which addFeatures rejects outright
-  // ("Feature has coordinates with excessive precision"), confirmed live.
+  // ("Feature has coordinates with excessive precision").
   const round = (n: number) => Number(n.toFixed(TERRA_DRAW_COORDINATE_PRECISION));
   const roundedRing = plot.geometry.coordinates[0].map(([lng, lat]) => [round(lng), round(lat)]);
   const results = draw.addFeatures([
@@ -429,9 +429,9 @@ function App() {
   const [buildingType, setBuildingType] = useState<BuildingType>('residential');
   const [isDrawing, setIsDrawing] = useState(false);
   // The default angled 3D view looks good but can completely hide a road
-  // edge behind the extruded massing (confirmed live: "unable to see the red
-  // lines"). Top view flattens the camera so every edge is visible at once
-  // for picking/checking roads; switching back restores the normal 3D angle.
+  // edge behind the extruded massing. Top view flattens the camera so every
+  // edge is visible at once for picking/checking roads; switching back
+  // restores the normal 3D angle.
   const [isTopView, setIsTopView] = useState(false);
   const [basemap, setBasemap] = useState<'map' | 'satellite'>('map');
   const [assumptions, setAssumptions] = useState<ScenarioAssumptions>(DEFAULT_ASSUMPTIONS);
@@ -473,9 +473,8 @@ function App() {
 
   const updateAssumption = <K extends NumericAssumptionKey>(key: K, rawValue: string) => {
     // Ignore a momentarily-empty field (e.g. select-all-and-retype) rather
-    // than committing Number('') === 0 - that briefly reset the whole design
-    // to a degenerate 0-floor/0-unit state on every keystroke of a retype,
-    // part of what read as "a little glitchy."
+    // than committing Number('') === 0, which would briefly reset the whole
+    // design to a degenerate 0-floor/0-unit state on every keystroke.
     if (rawValue === '') return;
     const value = Number(rawValue);
     if (!Number.isFinite(value) || value <= 0) return;
@@ -710,12 +709,10 @@ function App() {
         // layers AFTER every layer added above - including road-edges-line -
         // so once a plot becomes an active drawn feature, Terra Draw's own
         // styling renders on top and visually hides the Main/Soi color
-        // coding (confirmed live: "the default one has the colored outline
-        // but not when I redraw" - the default plot is never a Terra Draw
-        // feature, so nothing covers it; a drawn one always is). This option
-        // inserts Terra Draw's layers BELOW road-edges-line instead, so the
-        // color coding (and everything added after it: footprint outline,
-        // envelope, edge labels) stays on top regardless of draw state.
+        // coding. This option inserts Terra Draw's layers BELOW
+        // road-edges-line instead, so the color coding (and everything added
+        // after it: footprint outline, envelope, edge labels) stays on top
+        // regardless of draw state.
         renderBelowLayerId: 'road-edges-line',
       });
       const draw = new TerraDraw({
@@ -748,15 +745,14 @@ function App() {
       drawRef.current = draw;
 
       draw.on('finish', (id) => {
-        // Confirmed live (not assumed): TerraDrawSelectMode fires 'finish'
-        // not just when a brand-new polygon finishes being drawn, but also
-        // when a coordinate-drag on an EXISTING selected feature completes -
-        // including while editing the courtyard. Without this guard, that
-        // spurious 'finish' event ran this handler's "treat it as a freshly
-        // drawn plot" logic against the courtyard polygon instead (it easily
-        // passes validatePlot()'s generic shape checks), overwriting the
-        // real plot with the courtyard's own shape - a genuine, confirmed
-        // bug, not a hypothetical one.
+        // TerraDrawSelectMode fires 'finish' not just when a brand-new
+        // polygon finishes being drawn, but also when a coordinate-drag on
+        // an EXISTING selected feature completes - including while editing
+        // the courtyard. Without this guard, that spurious 'finish' event
+        // runs this handler's "treat it as a freshly drawn plot" logic
+        // against the courtyard polygon instead (it easily passes
+        // validatePlot()'s generic shape checks), overwriting the real plot
+        // with the courtyard's own shape.
         if (isEditingCourtyardRef.current) return;
         const snapshot = draw.getSnapshot();
         const feature = snapshot.find((f) => f.id === id);
@@ -843,8 +839,7 @@ function App() {
 
       // Loads the default site as a selected, draggable Terra Draw feature
       // right away - without this, dragging/reshaping only ever worked for a
-      // plot the user explicitly drew from scratch ("I should be able to drag
-      // and drop the whole structure... also the default one as well").
+      // plot the user explicitly drew from scratch, not the default site.
       drawnFeatureIdRef.current = loadPlotIntoDraw(draw, THROUGH_LOT_PLOT);
     });
 
@@ -861,15 +856,15 @@ function App() {
   // source/layer added in the mount effect above (plot, road edges, envelope,
   // edge labels), requiring them all to be re-added from scratch.
   //
-  // Deliberately does NOT gate this on map.isStyleLoaded() - confirmed live
-  // that isStyleLoaded() can report false indefinitely on this style (the
-  // vector basemap keeps a handful of sprite icons permanently unresolved -
-  // see the "Image ... could not be loaded" console warnings), and the map's
-  // own 'load' event only ever fires once at startup, so `map.once('load',
-  // apply)` as a fallback would register a callback that NEVER fires again -
-  // silently dropping every update after the first. Each layer/source call
-  // below already null-checks its own existence, which is the only guard
-  // actually needed for the brief pre-load window.
+  // Deliberately does NOT gate this on map.isStyleLoaded() - it can report
+  // false indefinitely on this style (the vector basemap keeps a handful of
+  // sprite icons permanently unresolved - see the "Image ... could not be
+  // loaded" console warnings), and the map's own 'load' event only ever
+  // fires once at startup, so `map.once('load', apply)` as a fallback would
+  // register a callback that never fires again, silently dropping every
+  // update after the first. Each layer/source call below already
+  // null-checks its own existence, which is the only guard actually needed
+  // for the brief pre-load window.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -888,8 +883,8 @@ function App() {
   // its own 'bottom-right' control container, outside React's render tree -
   // it can't just be made a child of .map-controls-stack. Instead, measure
   // the custom stack's height and push the native control up by that much
-  // (plus a gap) so the two visually read as one grouped column, per
-  // feedback that scattering map controls across corners was confusing.
+  // (plus a gap) so the two visually read as one grouped column, rather
+  // than scattering map controls across separate corners.
   useEffect(() => {
     const stackEl = controlsStackRef.current;
     const nativeCtrl = mapContainerRef.current?.querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right');
@@ -905,9 +900,7 @@ function App() {
 
   // Keep the plot source + envelope + road-edge highlight in sync with state.
   // See the basemap effect above for why this calls its update directly
-  // rather than gating on map.isStyleLoaded() - confirmed live this was
-  // silently dropping every update after the first (including drag/edit
-  // updates to the plot itself), not just a theoretical risk.
+  // rather than gating on map.isStyleLoaded().
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -1085,13 +1078,11 @@ function App() {
   };
 
   // Lets a user type an exact edge length instead of only dragging a corner
-  // on a small map - confirmed live this was the actual gap behind "the
-  // overall plot selection process" feeling imprecise/unclear. Works on
-  // either the default site or a hand-drawn plot: updates the plot state
-  // (which every downstream calc and the map already react to), and also
-  // pushes the new geometry into Terra Draw's own store when a drawn feature
-  // is currently selected there, so a later drag starts from the right shape
-  // instead of silently reverting to the pre-edit one.
+  // on a small map. Works on either the default site or a hand-drawn plot:
+  // updates the plot state (which every downstream calc and the map already
+  // react to), and also pushes the new geometry into Terra Draw's own store
+  // when a drawn feature is currently selected there, so a later drag starts
+  // from the right shape instead of silently reverting to the pre-edit one.
   const setEdgeLengthMeters = (index: number, newLengthM: number) => {
     if (!Number.isFinite(newLengthM) || newLengthM < 1) return;
     const updated = setEdgeLengthM(plot, index, newLengthM);
