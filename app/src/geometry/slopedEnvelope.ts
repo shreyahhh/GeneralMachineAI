@@ -200,6 +200,15 @@ export interface SlopedRoofMesh {
 }
 
 /**
+ * Not currently called from rendering code - the custom WebGL layer that
+ * consumed this (geometry/slopedMeshLayer.ts) was removed after repeated
+ * rendering bugs (wall creases, blending, zoom-dependent color shifts) that
+ * MapLibre's own native fill-extrusion layer doesn't have, since it already
+ * does correct per-face directional shading, opacity, and depth handling.
+ * Kept here, independently tested, in case a future rendering approach
+ * wants the exact per-vertex continuous height model instead of the stepped
+ * bands `massingFeaturesFor` (App.tsx) now uses for every design.
+ *
  * Builds a continuous sloped-roof mesh for `footprint`: a roof surface whose
  * height at every ORIGINAL vertex is exactly its ข้อ 49 cap (clamped to the
  * proposed design height, so a design that clears the cap everywhere still

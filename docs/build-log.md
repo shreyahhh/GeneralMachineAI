@@ -19,6 +19,14 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: retired the custom WebGL mesh layer entirely - every design now renders through MapLibre's native fill-extrusion
+
+- Three rounds of patching the custom continuous-sloped-roof shader (crease, premultiply, opacity/zoom) each fixed a real bug, but asked directly to stop whack-a-mole and fix it decisively. Switched every design (A, B, C) to the same proven `fill-extrusion` stepped-band rendering Design C always used, instead of the hand-rolled WebGL layer for A/B.
+- MapLibre's own fill-extrusion shader has real per-face directional lighting built in (confirmed by reading its compiled source) - genuinely different shading per wall orientation, which the custom shader's stale doc comment claimed to do but never actually implemented.
+- Deleted `geometry/slopedMeshLayer.ts` (fully orphaned). Left the pure-geometry `buildSlopedRoofMesh`/`vertexHeightCapsM` in `geometry/slopedEnvelope.ts`, documented as no longer wired into rendering.
+- Repeated the same zoom-level pixel-measurement test as the last fix: spread dropped from ~15-20 RGB units (custom shader) to ~2-7 units (native layer, normal AA/perspective noise). Visually confirmed distinct per-face shading on both Design A and B.
+- `tsc --noEmit` clean, all 150 tests pass, production build ~18KB smaller, 0 console errors.
+
 ## Milestone: fixed the massing's colors shifting with zoom level - made it fully opaque
 
 - Reported right after the premultiplied-alpha fix: "the shades keep on changing when I zoom in and out." Measured it directly (a pixel-scanning script across 3 zoom-level screenshots of the same design) before touching anything - confirmed a real, reproducible ~15-20 RGB-unit shift in average building color purely from zooming, nothing else changed.
