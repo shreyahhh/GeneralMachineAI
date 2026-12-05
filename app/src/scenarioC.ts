@@ -19,7 +19,7 @@ import {
 import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorAreaAtLeastOne } from './geometry/envelope';
 import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
 import type { ChecklistItem, CourtyardShapeKind, ScenarioInput } from './scenario';
-import { DEFAULT_SCENARIO_INPUT, buildRoadModel, sharedRuleChecklistItems } from './scenario';
+import { DEFAULT_SCENARIO_INPUT, buildRoadModel, sharedRuleChecklistItems, buildEiaChecklistItem } from './scenario';
 
 const ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M = 30;
 // Below this, a "courtyard" would be a sliver, not a usable open court - skip
@@ -424,23 +424,7 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
           pass: parkingPass,
           detail: `Offices need 1 parking space per 60 sqm of office floor space. The size of a parking space (${parkingAreaPerSpaceSqm} sqm) is an editable estimate. (bma_bylaw_2544 ข้อ 83(6), 84(6))`,
         },
-    isResidential
-      ? {
-          label: eia.required
-            ? 'Do you need government environmental approval?: Yes - this project is large enough to require an Environmental Impact Assessment (EIA) filing before construction'
-            : 'Do you need government environmental approval?: No - this project is below the size that requires one',
-          pass: true,
-          kind: 'notice',
-          detail:
-            'This is a paperwork requirement, not a design limit. Large housing projects (80+ homes or 4,000+ sqm) must file an Environmental Impact Assessment with the government before construction starts. (MONRE Notification B.E. 2561)',
-        }
-      : {
-          label: 'Do you need government environmental approval?: Unknown - no confirmed rule found for office buildings',
-          pass: true,
-          kind: 'notice',
-          detail:
-            'The housing-project threshold (80 homes / 4,000 sqm) doesn\'t apply to office buildings, and no office-specific rule could be confirmed. Flagged here rather than guessed.',
-        },
+    buildEiaChecklistItem(isResidential, eia.required ?? false),
     ...sharedRuleChecklistItems(far, setbacksByEdge, classification, floorToFloorM, isResidential),
   ];
 

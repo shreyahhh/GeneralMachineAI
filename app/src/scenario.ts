@@ -47,6 +47,32 @@ import {
 // indirectly, baked into the footprint/height/FAR numbers above. Shared
 // across scenario.ts/scenarioB.ts/scenarioC.ts so all three designs report
 // the same set of rules the same way.
+
+// The EIA notice line is identical in structure across all three designs
+// (a notice, not a pass/fail gate) - shared here so the wording can't drift
+// between them the way it previously had (Design C's text was a shorter,
+// slightly different cut of the same two messages).
+export function buildEiaChecklistItem(isResidential: boolean, eiaRequired: boolean): ChecklistItem {
+  if (isResidential) {
+    return {
+      label: eiaRequired
+        ? 'Do you need government environmental approval?: Yes - this project is large enough to require an Environmental Impact Assessment (EIA) filing before construction'
+        : 'Do you need government environmental approval?: No - this project is below the size that requires one',
+      pass: true,
+      kind: 'notice',
+      detail:
+        "This is a paperwork requirement, not a design limit - that's why it shows an info icon rather than a tick or cross. Large housing projects (80+ homes or 4,000+ sqm) must file an Environmental Impact Assessment with the government before construction starts. (MONRE Notification B.E. 2561)",
+    };
+  }
+  return {
+    label: 'Do you need government environmental approval?: Unknown - no confirmed rule found for office buildings',
+    pass: true,
+    kind: 'notice',
+    detail:
+      "The housing-project threshold (80 homes / 4,000 sqm) doesn't apply to office buildings, and no office-specific rule could be confirmed from the sources checked. Flagged here rather than guessed - check with a licensed consultant before relying on this for an office project.",
+  };
+}
+
 export function sharedRuleChecklistItems(
   far: ReturnType<typeof computeMaxFloorArea>,
   setbacksByEdge: number[],
@@ -408,24 +434,7 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
           pass: parkingPass,
           detail: `Offices need 1 parking space per 60 sqm of office floor space. The size of a parking space (${parkingAreaPerSpaceSqm} sqm) is an editable estimate. (bma_bylaw_2544 ข้อ 83(6), 84(6))`,
         },
-    isResidential
-      ? {
-          label: eia.required
-            ? 'Do you need government environmental approval?: Yes - this project is large enough to require an Environmental Impact Assessment (EIA) filing before construction'
-            : 'Do you need government environmental approval?: No - this project is below the size that requires one'
-          ,
-          pass: true,
-          kind: 'notice', // a filing-requirement notice, not a pass/fail legal gate
-          detail:
-            'This is a paperwork requirement, not a design limit - that\'s why it shows an info icon rather than a tick or cross. Large housing projects (80+ homes or 4,000+ sqm) must file an Environmental Impact Assessment with the government before construction starts. (MONRE Notification B.E. 2561)',
-        }
-      : {
-          label: 'Do you need government environmental approval?: Unknown - no confirmed rule found for office buildings',
-          pass: true,
-          kind: 'notice',
-          detail:
-            'The housing-project threshold (80 homes / 4,000 sqm) doesn\'t apply to office buildings, and no office-specific rule could be confirmed from the sources checked. Flagged here rather than guessed - check with a licensed consultant before relying on this for an office project.',
-        },
+    buildEiaChecklistItem(isResidential, eia.required ?? false),
     ...sharedRuleChecklistItems(far, setbacksByEdge, classification, floorToFloorM, isResidential),
   ];
 
