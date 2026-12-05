@@ -2,7 +2,7 @@
 
 A browser tool that answers "what can I build here?" for a real estate plot in Bangkok: draw a plot on the map, pick which edges face which road (the default plot is a through lot fronting two differently-sized roads), set each road's width, and choose a building type (residential or office) - the tool shows the zoning rules that apply, the buildable envelope they produce (sloped, using whichever road is nearest at each point), and two concept massing designs with a pass/fail checklist, all recomputed live with no reload. Built on real Thai zoning law and building-control regulations, on an actual Bangkok site, in 3D, among the real surrounding buildings.
 
-**Live:** https://shreyahhh.github.io/GeneralMachineAI/
+**Live:** [https://generalmachine-thailand.vercel.app/](https://generalmachine-thailand.vercel.app/)
 
 **First time here?** See `docs/USER_GUIDE.md` for a plain-language walkthrough of the map, the inputs, and what the checklist icons mean.
 
