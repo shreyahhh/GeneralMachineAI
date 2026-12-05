@@ -265,6 +265,17 @@ describe('effectiveRoadSetback', () => {
     expect(effectiveRoadSetback(73.37, false)).toBe(2);
     expect(effectiveRoadSetback(73.37, true)).toBe(6);
   });
+
+  it('converts a centerline-measured tier into a from-boundary distance for a narrow road', () => {
+    // ข้อ 50(1): 6m from the ROAD CENTERLINE on roads <10m wide. The geometry
+    // engine only insets from the plot boundary, so this must subtract half
+    // the road width first - an 8m road's centerline sits 4m from the
+    // boundary, leaving a 2m setback from the boundary, not the full 6m.
+    expect(effectiveRoadSetback(8, false)).toBeCloseTo(2, 5);
+    // This site's own soi (4m wide): 6 - 4/2 = 4m from the boundary - not
+    // the full 6m a boundary-measured reading would wrongly apply.
+    expect(effectiveRoadSetback(4, false)).toBeCloseTo(4, 5);
+  });
 });
 
 describe('effectiveNeighborSetback', () => {

@@ -300,9 +300,21 @@ export function bylawRoadSetback(roadRowWidthM: number): SetbackResult {
   throw new Error('unreachable: tiers must cover [0, Infinity)');
 }
 
+// bylawRoadSetback's ข้อ 50(1) tier is measured from the road's CENTERLINE,
+// not the plot boundary - the geometry engine only ever insets from the
+// plot's own edge (the boundary/ROW line), so a centerline-measured distance
+// must first be converted: subtract the half-road-width between the
+// boundary and the centerline. ข้อ 50(2)/(3) are already boundary-measured
+// and pass through unchanged. Fixes a bug where a narrow road (e.g. this
+// site's own 4m soi) got the full 6m applied from the boundary instead of
+// the ~4m the law actually requires there.
 export function effectiveRoadSetback(roadRowWidthM: number, isHighRiseOrXl: boolean): number {
-  const ordinary = bylawRoadSetback(roadRowWidthM).setbackM;
-  return isHighRiseOrXl ? Math.max(ordinary, MR33.highRiseSetbackM) : ordinary;
+  const ordinary = bylawRoadSetback(roadRowWidthM);
+  const fromBoundaryM =
+    ordinary.referenceLine === 'centerline'
+      ? Math.max(0, ordinary.setbackM - roadRowWidthM / 2)
+      : ordinary.setbackM;
+  return isHighRiseOrXl ? Math.max(fromBoundaryM, MR33.highRiseSetbackM) : fromBoundaryM;
 }
 
 export function openingSetback(heightM: number): number {
