@@ -1177,6 +1177,14 @@ function App() {
   const plotAreaSqm = design === 'A' ? scenarioA.plotAreaSqm : design === 'C' ? scenarioC.plotAreaSqm : scenarioB.plotAreaSqm;
   const estimatedUnits = estimatedUnitsFor(design, scenarioA, scenarioB, scenarioC);
   const comparisonRows = comparisonRowsFor(scenarioA, scenarioB, scenarioC);
+  const currentFloors =
+    design === 'A' ? scenarioA.floors : design === 'C' ? scenarioC.floors : scenarioB.podiumFloors + scenarioB.towerFloors;
+  const currentHeightM = design === 'A' ? scenarioA.heightM : design === 'C' ? scenarioC.heightM : scenarioB.totalHeightM;
+  const currentFloorAreaSqm =
+    design === 'A' ? scenarioA.totalFloorAreaSqm : design === 'C' ? scenarioC.totalFloorAreaSqm : scenarioB.totalFloorAreaSqm;
+  const requiredChecks = checklist.filter((i) => i.kind !== 'notice');
+  const requiredChecksPassed = requiredChecks.filter((i) => i.pass).length;
+  const allRequiredChecksPass = requiredChecksPassed === requiredChecks.length;
 
   return (
     <div className="app-root">
@@ -1714,6 +1722,20 @@ function App() {
 
       <div className="panel panel-right">
         <div className="panel-scroll">
+        <section className="section summary-card">
+          <SectionHeading icon="layers">What can you build here?</SectionHeading>
+          <p className="summary-line">
+            A {currentFloors}-floor {buildingType === 'residential' ? 'condo' : 'office building'}, up to{' '}
+            {currentHeightM.toFixed(1)}m tall - about {currentFloorAreaSqm.toFixed(0)} sqm of total floor space
+            {estimatedUnits !== null ? `, ~${estimatedUnits} homes` : ''}.
+          </p>
+          <p className={`summary-status ${allRequiredChecksPass ? 'pass' : 'fail'}`}>
+            {allRequiredChecksPass
+              ? `All ${requiredChecks.length} required checks below pass.`
+              : `${requiredChecksPassed} / ${requiredChecks.length} required checks below pass - see what doesn't fit yet.`}
+          </p>
+        </section>
+
         <section className="section">
           <SectionHeading icon="checklist">Checklist</SectionHeading>
           <ul className="checklist">
