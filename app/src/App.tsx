@@ -380,6 +380,23 @@ function loadPlotIntoDraw(draw: TerraDraw, plot: Feature<Polygon>): string | num
   return added.id;
 }
 
+/**
+ * Terra Draw's own `select` mode fires a 'change' (and sometimes 'finish')
+ * event for purely internal bookkeeping - e.g. re-selecting an already-loaded
+ * feature to add its drag handles - with no actual coordinate change at all.
+ * Treating every such event as "the user edited this shape" was flagging the
+ * plot as user-edited (switching "Draw your own plot" to "Redraw plot", the
+ * footer to "Custom/edited plot", etc.) just from entering courtyard-edit
+ * mode, with no drag ever touching the plot. Comparing rounded coordinates
+ * (same precision Terra Draw itself stores) tells a real edit apart from a
+ * same-shape reselect.
+ */
+function polygonCoordsEqual(a: Feature<Polygon>, b: Feature<Polygon>): boolean {
+  const round = (n: number) => Number(n.toFixed(TERRA_DRAW_COORDINATE_PRECISION));
+  const ringOf = (f: Feature<Polygon>) => f.geometry.coordinates[0].map(([lng, lat]) => [round(lng), round(lat)]);
+  return JSON.stringify(ringOf(a)) === JSON.stringify(ringOf(b));
+}
+
 function App() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -438,6 +455,14 @@ function App() {
   useEffect(() => {
     isEditingCourtyardRef.current = isEditingCourtyard;
   }, [isEditingCourtyard]);
+
+  // Same staleness problem as isEditingCourtyardRef above, for a different
+  // reason: lets the 'change' handler tell a real plot edit apart from Terra
+  // Draw's own spurious same-shape reselect events (see polygonCoordsEqual).
+  const plotRef = useRef(plot);
+  useEffect(() => {
+    plotRef.current = plot;
+  }, [plot]);
 
   // Shared guard for any "must be a positive number" field (road width, edge
   // length, every assumption) - ignores an empty/non-finite/zero-or-negative
@@ -736,6 +761,15 @@ function App() {
         const feature = snapshot.find((f) => f.id === id);
         if (!feature || feature.geometry.type !== 'Polygon') return;
         const freshlyDrawn = feature as Feature<Polygon>;
+        if (polygonCoordsEqual(freshlyDrawn, plotRef.current)) {
+          // Same shape as what's already recorded - a same-shape reselect,
+          // not a real edit (see polygonCoordsEqual) - nothing to do.
+          drawnFeatureIdRef.current = id;
+          setIsDrawing(false);
+          draw.setMode('select');
+          draw.selectFeature(id);
+          return;
+        }
         const validation = validatePlot(freshlyDrawn);
         if (!validation.valid) {
           // Leave the invalid shape selected in Terra Draw's own store so the
@@ -792,6 +826,13 @@ function App() {
         const feature = snapshot.find((f) => f.id === currentId);
         if (!feature || feature.geometry.type !== 'Polygon') return;
         const edited = feature as Feature<Polygon>;
+        if (polygonCoordsEqual(edited, plotRef.current)) {
+          // Terra Draw's select mode fires 'change' on a same-shape reselect
+          // too (e.g. entering courtyard-edit mode reselects the plot
+          // feature along the way) - not a real drag, so don't mark the plot
+          // as user-edited for it (see polygonCoordsEqual).
+          return;
+        }
         const validation = validatePlot(edited);
         if (!validation.valid) {
           // Keep the last valid `plot` state (and the scenario results
@@ -929,8 +970,30 @@ function App() {
         })) as any,
       });
     }
+
+    // The courtyard sits in the middle of the footprint, directly under the
+    // solid 3D massing - unlike the plot's own outline (always outside the
+    // setback-inset footprint, so it stays visible around the building), the
+    // courtyard's edit outline/vertices would be completely covered by the
+    // opaque extrusion with nothing to see or grab. Hiding the massing while
+    // actively editing the courtyard exposes the flat footprint + courtyard
+    // outline underneath instead, so its corners are visible and draggable
+    // the same way the plot's are.
+    if (map.getLayer('envelope-extrusion')) {
+      map.setLayoutProperty('envelope-extrusion', 'visibility', isEditingCourtyard ? 'none' : 'visible');
+    }
     map.triggerRepaint();
-  }, [isMapLoaded, design, scenarioA, scenarioB, scenarioC, plot, roadFacingEdgeIndices, secondaryRoadFacingEdgeIndices]);
+  }, [
+    isMapLoaded,
+    design,
+    scenarioA,
+    scenarioB,
+    scenarioC,
+    plot,
+    roadFacingEdgeIndices,
+    secondaryRoadFacingEdgeIndices,
+    isEditingCourtyard,
+  ]);
 
   const startDrawingPlot = () => {
     const draw = drawRef.current;

@@ -19,6 +19,16 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: courtyard shape is now draggable like the plot, plus a real `isUserPlot` side-effect bug found and fixed
+
+- Asked to let the courtyard be reshaped by dragging its corners (same as the plot already can), and to fix its edit outline not being visible in the middle of the footprint.
+- Visibility fix: the earlier full-opacity fix for the massing (previous milestone below) covered the courtyard's edit markers, which sit under the roof in the middle of the footprint - unlike the plot's own outline, which is always outside it. Hid the `envelope-extrusion` layer specifically while `isEditingCourtyard` is true.
+- While verifying the drag, found a real bug: reshaping the courtyard also flipped the plot to "user-edited" ("Redraw plot", footer text changed) even though the plot was never touched. Both Terra Draw handlers' `isEditingCourtyardRef` guards looked airtight on inspection and confirmed-correct via console logging during the actual drag - the bug was elsewhere.
+- Root cause, found by wrapping the `setIsUserPlot(true)` call sites in `console.trace()` and switching the console tool's level filter to "debug" (trace-level output is hidden by its default "info" filter): Terra Draw's select mode fires a spurious same-shape `'change'`/`'update'` event as part of its own internal reselect bookkeeping, with no actual coordinate change - the handler had no check that the geometry had genuinely changed before treating it as a user edit.
+- Fixed with a geometry-equality guard (`polygonCoordsEqual`, rounded to Terra Draw's own coordinate precision) plus a `plotRef` mirroring current plot state, so both the `'change'` and `'finish'` handlers now skip `setPlot`/`setIsUserPlot(true)` on a same-shape reselect. A real drag always differs by far more than rounding noise, so no legitimate edit is affected.
+- Removed all temporary debug instrumentation after confirming the fix. Re-verified end-to-end: drag the courtyard, stats update live, "Reset courtyard" enables - and the plot's own `isUserPlot` stays `false` throughout.
+- `tsc --noEmit` clean, all 150 tests pass, production build clean, 0 console errors.
+
 ## Milestone: retired the custom WebGL mesh layer entirely - every design now renders through MapLibre's native fill-extrusion
 
 - Three rounds of patching the custom continuous-sloped-roof shader (crease, premultiply, opacity/zoom) each fixed a real bug, but asked directly to stop whack-a-mole and fix it decisively. Switched every design (A, B, C) to the same proven `fill-extrusion` stepped-band rendering Design C always used, instead of the hand-rolled WebGL layer for A/B.
