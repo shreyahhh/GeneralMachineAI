@@ -284,7 +284,7 @@ export function evaluatePodiumTowerScenario(
       ? {
           label: `Do you have enough parking?: ${providedParkingSpaces} spaces available across ${podiumFloors} podium floors (you need ${requiredSpaces})`,
           pass: parkingPass,
-          detail: `Housing needs 1 parking space per home (for homes 60 sqm or larger). The size of a home (${unitAreaSqm} sqm) and of a parking space (${parkingAreaPerSpaceSqm} sqm) are both editable estimates used to work out how many of each fit. (bma_bylaw_2544 ข้อ 83(3), 84(3))`,
+          detail: `Housing needs 1 parking space per home (for homes 60 sqm or larger). The size of a home (${unitAreaSqm} sqm) and of a parking space (${parkingAreaPerSpaceSqm} sqm) are both editable estimates used to work out how many of each fit. (bma_bylaw_2544 ข้อ 83(3), 84(3))${unitAreaSqm < 60 ? ' Below 60 sqm this clause requires no parking at all; a possible floor-area-based alternative minimum for smaller units was not found and is not modeled here - do not treat 0 required spaces as verified.' : ''}`,
         }
       : {
           label: `Do you have enough parking?: ${providedParkingSpaces} spaces available across ${podiumFloors} podium floors (you need ${requiredSpaces} for this much office space)`,

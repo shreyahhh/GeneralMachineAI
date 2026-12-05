@@ -115,7 +115,7 @@ export function sharedRuleChecklistItems(
       pass: true,
       kind: 'notice',
       detail:
-        'This one yes/no answer decides whether several stricter rules apply at all - the setbacks, the fire-truck lane, and the open-space percentage above all change once a building crosses this line. (mr33_2535 ข้อ 1)',
+        "This one yes/no answer decides whether several stricter rules apply at all - the setbacks, the fire-truck lane, and the open-space percentage above all change once a building crosses this line. (mr33_2535 ข้อ 1) Known gap: the setbacks above are sized from an earlier floor-area estimate, before this real height-based answer is known. On most plots they agree; on some mid-size plots they can disagree, and if they do, the fire-truck-lane check above will honestly fail rather than silently passing - treat that as this gap surfacing, not a separate bug.",
     },
     {
       label: `Ceiling height per floor: ${floorToFloorM}m (the legal minimum is ${minRoomHeightM}m)`,
@@ -447,7 +447,7 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
       ? {
           label: `Do you have enough parking?: ${providedParkingSpaces} spaces available (you need ${requiredSpaces} for ~${estimatedUnits} homes)`,
           pass: parkingPass,
-          detail: `Housing needs 1 parking space per home (for homes 60 sqm or larger). The size of a home (${unitAreaSqm} sqm) and of a parking space (${parkingAreaPerSpaceSqm} sqm) are both editable estimates used to work out how many of each fit. (bma_bylaw_2544 ข้อ 83(3), 84(3))`,
+          detail: `Housing needs 1 parking space per home (for homes 60 sqm or larger). The size of a home (${unitAreaSqm} sqm) and of a parking space (${parkingAreaPerSpaceSqm} sqm) are both editable estimates used to work out how many of each fit. (bma_bylaw_2544 ข้อ 83(3), 84(3))${unitAreaSqm < 60 ? ' Below 60 sqm this clause requires no parking at all; a possible floor-area-based alternative minimum for smaller units was not found and is not modeled here - do not treat 0 required spaces as verified.' : ''}`,
         }
       : {
           label: `Do you have enough parking?: ${providedParkingSpaces} spaces available (you need ${requiredSpaces} for this much office space)`,
