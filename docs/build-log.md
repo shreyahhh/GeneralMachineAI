@@ -19,6 +19,12 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: fixed a visible crease on the 3D massing's walls
+
+- Reported right after the mesh became visible: "the sides are glitching." Zoomed in and found a real diagonal seam on wall faces - a wall's two top corners can have different heights (ข้อ 49's per-vertex sloped cap), making the quad non-planar, and the old per-vertex height-gradient color interpolated differently across the quad's two triangles.
+- Fixed by giving walls a flat, non-height-dependent color (a new `a_isWall` attribute + GLSL `flat` qualifier) while keeping the roof's existing height gradient, which never had this problem since a roof's own triangles are coplanar by construction.
+- Verified live at the same zoomed-in framing that first showed the seam, for both a single-mesh design (A) and a combined two-mesh design (B, podium+tower) - clean on both. 0 console errors, `tsc --noEmit` clean, all 150 tests pass.
+
 ## Milestone: fixed two stacked bugs hiding the 3D massing for Designs A/B
 
 - Reported: the building volume only rendered for Design C, never A or B. Root-caused two independent bugs: (1) the continuous sloped-roof WebGL layer was feeding mercator-space vertex positions through the wrong MapLibre projection matrix field (`modelViewProjectionMatrix` instead of `defaultProjectionData.mainMatrix`), so vertices landed outside the clip volume and silently vanished with no GL error; (2) the map-sync effect only ran once at mount, before the map's async `load` event created the sources it needed, and never got a reason to re-run for the untouched default design.

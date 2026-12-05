@@ -1,20 +1,28 @@
 import * as maplibregl from 'maplibre-gl';
 import type { SlopedRoofMesh } from './slopedEnvelope';
 
-// Flat shading by triangle normal against a fixed light direction - no
-// textures, no per-vertex normals (the roof is a flat-shaded "faceted"
-// surface from its triangulation, which reads fine at this massing-model
-// scale and keeps the shader and buffer layout simple). Color varies
-// slightly with height so the slope itself remains legible from directly
-// above, where the lighting term alone wouldn't show it.
+// No textures, no per-vertex normals/lighting - just a height-based color
+// gradient (dark low, light high) on the ROOF so its slope stays legible
+// from directly above, where a lighting term alone wouldn't show it. Walls
+// get a flat, non-height-dependent color instead of that same gradient: a
+// wall quad's two top corners can have genuinely different heights (ข้อ 49's
+// per-vertex cap), making the quad non-planar, and gradient-coloring it by
+// per-vertex height then visibly creases along the diagonal where the quad
+// is split into its two triangles - a real seam, confirmed by zooming into
+// a rendered wall, not a hypothetical. a_isWall (0 = roof, 1 = wall) lets
+// the fragment shader pick the right one; `flat` keeps it a single value
+// per triangle so there's nothing to interpolate (and nothing to crease).
 const VERTEX_SHADER = `#version 300 es
   uniform mat4 u_matrix;
   uniform float u_maxHeightM;
   in vec3 a_pos; // lng, lat already converted to mercator x/y, z = heightM already converted to mercator units
-  in float a_heightM; // original (un-converted) height, for color only
+  in float a_heightM; // original (un-converted) height, for roof color only
+  in float a_isWall; // 0 = roof vertex, 1 = wall vertex
   out float v_heightFrac;
+  flat out float v_isWall;
   void main() {
     v_heightFrac = u_maxHeightM > 0.0 ? clamp(a_heightM / u_maxHeightM, 0.0, 1.0) : 0.0;
+    v_isWall = a_isWall;
     gl_Position = u_matrix * vec4(a_pos, 1.0);
   }
 `;
@@ -22,9 +30,12 @@ const VERTEX_SHADER = `#version 300 es
 const FRAGMENT_SHADER = `#version 300 es
   precision mediump float;
   in float v_heightFrac;
+  flat in float v_isWall;
   out vec4 outColor;
   void main() {
-    vec3 base = mix(vec3(0.13, 0.33, 0.57), vec3(0.28, 0.55, 0.78), v_heightFrac);
+    vec3 roofColor = mix(vec3(0.13, 0.33, 0.57), vec3(0.28, 0.55, 0.78), v_heightFrac);
+    vec3 wallColor = vec3(0.13, 0.33, 0.57);
+    vec3 base = v_isWall > 0.5 ? wallColor : roofColor;
     outColor = vec4(base, 0.85);
   }
 `;
@@ -62,6 +73,7 @@ export class SlopedRoofLayer implements maplibregl.CustomLayerInterface {
   private program: WebGLProgram | null = null;
   private posBuffer: WebGLBuffer | null = null;
   private heightBuffer: WebGLBuffer | null = null;
+  private wallFlagBuffer: WebGLBuffer | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private matrixLocation: WebGLUniformLocation | null = null;
   private maxHeightLocation: WebGLUniformLocation | null = null;
@@ -94,6 +106,7 @@ export class SlopedRoofLayer implements maplibregl.CustomLayerInterface {
     this.vao = gl.createVertexArray();
     this.posBuffer = gl.createBuffer();
     this.heightBuffer = gl.createBuffer();
+    this.wallFlagBuffer = gl.createBuffer();
 
     gl.bindVertexArray(this.vao);
     const posLoc = gl.getAttribLocation(program, 'a_pos');
@@ -106,6 +119,11 @@ export class SlopedRoofLayer implements maplibregl.CustomLayerInterface {
     gl.enableVertexAttribArray(heightLoc);
     gl.vertexAttribPointer(heightLoc, 1, gl.FLOAT, false, 0, 0);
 
+    const isWallLoc = gl.getAttribLocation(program, 'a_isWall');
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.wallFlagBuffer);
+    gl.enableVertexAttribArray(isWallLoc);
+    gl.vertexAttribPointer(isWallLoc, 1, gl.FLOAT, false, 0, 0);
+
     gl.bindVertexArray(null);
   }
 
@@ -113,6 +131,7 @@ export class SlopedRoofLayer implements maplibregl.CustomLayerInterface {
     if (this.program) gl.deleteProgram(this.program);
     if (this.posBuffer) gl.deleteBuffer(this.posBuffer);
     if (this.heightBuffer) gl.deleteBuffer(this.heightBuffer);
+    if (this.wallFlagBuffer) gl.deleteBuffer(this.wallFlagBuffer);
     if (this.vao) gl.deleteVertexArray(this.vao);
   }
 
@@ -125,18 +144,20 @@ export class SlopedRoofLayer implements maplibregl.CustomLayerInterface {
    */
   setMeshes(meshes: SlopedRoofMesh[]) {
     const gl = this.gl;
-    if (!gl || !this.posBuffer || !this.heightBuffer || meshes.length === 0) {
+    if (!gl || !this.posBuffer || !this.heightBuffer || !this.wallFlagBuffer || meshes.length === 0) {
       this.vertexCount = 0;
       return;
     }
     const vertexCount = meshes.reduce((sum, mesh) => sum + mesh.triangleCount * 3, 0);
     const positions = new Float32Array(vertexCount * 3);
     const heights = new Float32Array(vertexCount);
+    const wallFlags = new Float32Array(vertexCount);
     let maxHeightM = 0;
     let v = 0;
 
     for (const mesh of meshes) {
       const count = mesh.triangleCount * 3;
+      const roofVertexCount = mesh.roofTriangleCount * 3;
       for (let i = 0; i < count; i++) {
         const lng = mesh.positions[i * 3];
         const lat = mesh.positions[i * 3 + 1];
@@ -146,6 +167,7 @@ export class SlopedRoofLayer implements maplibregl.CustomLayerInterface {
         positions[v * 3 + 1] = merc.y;
         positions[v * 3 + 2] = merc.z ?? 0;
         heights[v] = heightM;
+        wallFlags[v] = i < roofVertexCount ? 0 : 1;
         if (heightM > maxHeightM) maxHeightM = heightM;
         v++;
       }
@@ -155,6 +177,8 @@ export class SlopedRoofLayer implements maplibregl.CustomLayerInterface {
     gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.heightBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, heights, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.wallFlagBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, wallFlags, gl.DYNAMIC_DRAW);
 
     this.vertexCount = vertexCount;
     this.maxHeightM = Math.max(1, maxHeightM);
