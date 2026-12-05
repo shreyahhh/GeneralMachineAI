@@ -19,6 +19,13 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: courtyard ring depth is now a live, editable input (there was no control for it at all)
+
+- Promoted the courtyard ring depth from a hardcoded constant to a fifth editable design assumption (`ScenarioAssumptions.courtyardRingDepthM`), same status as unit size/floor-to-floor/parking area/net-to-gross.
+- Added a live numeric input ("Courtyard depth") shown when Design C is selected, reusing the existing assumption-editing machinery (same guards/clamping as the other four, no new code needed).
+- Confirmed the real relationship (deeper ring = thicker block = smaller court, not bigger) by scanning actual engine output rather than assuming - my first draft test had it backwards and failed immediately, which is exactly what it's there to catch.
+- Live-verified: dropped the ring depth from 11m to 4m, watched the footprint/court stat and the 3D void update live with no reload. 2 new tests (depth changes the court size in the right direction; an extreme depth degrades gracefully, not a crash). 130 tests passing, `tsc -b` and production build clean, 0 console errors.
+
 ## Milestone: Design C's courtyard is now a rectangle, oriented to the building's own front
 
 Asked directly ("what if the shape of the courtyard is also different?") after confirming the direction: make it a rectangle inscribed in the footprint, not a scaled copy of the footprint's own outline.

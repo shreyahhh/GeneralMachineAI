@@ -6,6 +6,7 @@ import {
   DEFAULT_UNIT_AREA_SQM,
   DEFAULT_PARKING_AREA_PER_SPACE_SQM,
   DEFAULT_NET_TO_GROSS_FACTOR,
+  DEFAULT_COURTYARD_RING_DEPTH_M,
 } from './rules/constants';
 import {
   computeMaxFloorArea,
@@ -50,6 +51,10 @@ export interface ScenarioAssumptions {
   floorToFloorM: number;
   parkingAreaPerSpaceSqm: number;
   netToGrossFactor: number;
+  /** Design C (Courtyard/L-block) only - how deep the perimeter block is, i.e.
+   * how far in from the footprint's edge the courtyard void starts. Same
+   * "design choice, not legal minimum" status as the other three. */
+  courtyardRingDepthM: number;
   /** Optional, opt-in FAR bonuses (zoning_plan_2556 ข้อ 51-57) - every category left undefined/disabled changes no number. */
   farBonus?: FarBonusInputs;
 }
@@ -59,6 +64,7 @@ export const DEFAULT_ASSUMPTIONS: ScenarioAssumptions = {
   floorToFloorM: DEFAULT_FLOOR_TO_FLOOR_M,
   parkingAreaPerSpaceSqm: DEFAULT_PARKING_AREA_PER_SPACE_SQM,
   netToGrossFactor: DEFAULT_NET_TO_GROSS_FACTOR,
+  courtyardRingDepthM: DEFAULT_COURTYARD_RING_DEPTH_M,
 };
 
 export interface ChecklistItem {

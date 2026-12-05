@@ -172,7 +172,9 @@ export const FAR_BONUS = {
 // starts. Not a cited legal minimum - a realistic double-loaded-corridor
 // block depth (one row of rooms + a corridor on each side), same "design
 // choice, not legal minimum" status as floor-to-floor height or unit size.
-export const COURTYARD_RING_DEPTH_M = 11;
+// This is only the DEFAULT - it's an editable assumption (ScenarioAssumptions
+// .courtyardRingDepthM), same pattern as the other three.
+export const DEFAULT_COURTYARD_RING_DEPTH_M = 11;
 
 export const SITE = {
   name: 'Krung Thon Buri Road near Soi Krung Thonburi 6, Khlong San',

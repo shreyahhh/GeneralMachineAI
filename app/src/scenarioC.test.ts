@@ -123,6 +123,41 @@ describe('evaluateCourtyardScenario degrades gracefully on a plot too small for 
   });
 });
 
+describe('evaluateCourtyardScenario respects the editable courtyard ring depth', () => {
+  it('a deeper (thicker) perimeter ring leaves a SMALLER court and a bigger usable footprint than a shallow ring', () => {
+    // "Ring depth" is the thickness of the solid perimeter block, not the
+    // court's own size - a thicker ring eats more into the middle, so a
+    // bigger ringDepthM means a smaller court, same real-world relationship
+    // as a thicker picture frame leaving less of the picture showing.
+    const shallow = evaluateCourtyardScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      assumptions: { ...DEFAULT_SCENARIO_INPUT.assumptions, courtyardRingDepthM: 4 },
+    });
+    const deep = evaluateCourtyardScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      assumptions: { ...DEFAULT_SCENARIO_INPUT.assumptions, courtyardRingDepthM: 11 },
+    });
+    expect(shallow.courtyardFormed).toBe(true);
+    expect(deep.courtyardFormed).toBe(true);
+    expect(deep.courtyardAreaSqm).toBeLessThan(shallow.courtyardAreaSqm);
+    expect(deep.footprintAreaSqm).toBeGreaterThan(shallow.footprintAreaSqm);
+  });
+
+  it('an unrealistically deep ring on a modest plot gracefully falls back to no court, not a crash', () => {
+    const tooDeep = evaluateCourtyardScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      assumptions: { ...DEFAULT_SCENARIO_INPUT.assumptions, courtyardRingDepthM: 100 },
+    });
+    expect(tooDeep.courtyardFormed).toBe(false);
+    expect(() =>
+      evaluateCourtyardScenario({
+        ...DEFAULT_SCENARIO_INPUT,
+        assumptions: { ...DEFAULT_SCENARIO_INPUT.assumptions, courtyardRingDepthM: 100 },
+      })
+    ).not.toThrow();
+  });
+});
+
 describe('evaluateCourtyardScenario respects building type', () => {
   it('switches to office rules (no unit-based parking/EIA) the same way Designs A/B do', () => {
     const office = evaluateCourtyardScenario({ ...DEFAULT_SCENARIO_INPUT, buildingType: 'office' });

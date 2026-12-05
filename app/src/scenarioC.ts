@@ -1,6 +1,5 @@
 import * as turf from '@turf/turf';
 import type { Feature, Point, Polygon, MultiPolygon } from 'geojson';
-import { COURTYARD_RING_DEPTH_M } from './rules/constants';
 import {
   computeMaxFloorArea,
   computeZoningOsr,
@@ -157,8 +156,9 @@ function buildRectangularCourtyard(
 
 /**
  * Design C: a perimeter block (Design A's same setback-compliant outer
- * footprint) with an open courtyard carved out of the middle, at
- * COURTYARD_RING_DEPTH_M depth - the classic Bangkok "ring block" shape. The
+ * footprint) with an open courtyard carved out of the middle, at an editable
+ * ring depth (`assumptions.courtyardRingDepthM`) - the classic Bangkok "ring
+ * block" shape. The
  * court's own area counts directly toward the open-space requirement: the
  * floor footprint used for FAR/floors/parking is the RING's own area (outer
  * minus the court), computed via turf.area on a polygon-with-hole, which is
@@ -178,7 +178,7 @@ function buildRectangularCourtyard(
  */
 export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT): CourtyardResult {
   const { plot, roadRowWidthM, buildingType } = input;
-  const { unitAreaSqm, floorToFloorM, parkingAreaPerSpaceSqm, netToGrossFactor } = input.assumptions;
+  const { unitAreaSqm, floorToFloorM, parkingAreaPerSpaceSqm, netToGrossFactor, courtyardRingDepthM } = input.assumptions;
   const isResidential = buildingType === 'residential';
   const plotAreaSqm = polygonAreaSqm(plot);
   const road = { rowWidthM: roadRowWidthM };
@@ -235,17 +235,17 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
       : 0;
 
   // Carve the courtyard: a rectangle oriented to the building's front,
-  // inset from the footprint's own oriented bounding box by
-  // COURTYARD_RING_DEPTH_M - a real perimeter block's court is typically a
-  // simple rectangle, not a scaled copy of an irregular plot's silhouette.
-  // Degrades to "no court" (solid outer footprint) if any step degenerates
-  // or the resulting court is too small to be meaningful.
+  // inset from the footprint's own oriented bounding box by the editable
+  // courtyardRingDepthM assumption - a real perimeter block's court is
+  // typically a simple rectangle, not a scaled copy of an irregular plot's
+  // silhouette. Degrades to "no court" (solid outer footprint) if any step
+  // degenerates or the resulting court is too small to be meaningful.
   let courtyardFormed = false;
   let courtyardAreaSqm = 0;
   let innerHole: Feature<Polygon | MultiPolygon> | null = null;
   let footprint: Feature<Polygon | MultiPolygon> | null = outerFootprint;
   if (outerFootprint) {
-    const rectangularCourt = buildRectangularCourtyard(outerFootprint, orientationBearingDeg, COURTYARD_RING_DEPTH_M);
+    const rectangularCourt = buildRectangularCourtyard(outerFootprint, orientationBearingDeg, courtyardRingDepthM);
     if (rectangularCourt && polygonAreaSqm(rectangularCourt) >= MIN_MEANINGFUL_COURTYARD_SQM) {
       const carved = safeDifference(outerFootprint, rectangularCourt);
       if (carved) {
@@ -323,7 +323,7 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
   const upperUseLabel = isResidential ? 'residential' : 'office';
 
   const courtyardNote = courtyardFormed
-    ? `${courtyardAreaSqm.toFixed(0)} sqm open court carved from the middle (${COURTYARD_RING_DEPTH_M}m ring depth) counts directly toward this.`
+    ? `${courtyardAreaSqm.toFixed(0)} sqm open court carved from the middle (${courtyardRingDepthM}m ring depth) counts directly toward this.`
     : 'Plot too small/narrow for a meaningful court at this ring depth - falls back to a solid block, same footprint as Design A.';
 
   const checklist: ChecklistItem[] = [

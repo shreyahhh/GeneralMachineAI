@@ -328,6 +328,11 @@ const ASSUMPTION_BOUNDS: Record<NumericAssumptionKey, { min: number; max: number
   floorToFloorM: { min: 2, max: 6 },
   parkingAreaPerSpaceSqm: { min: 10, max: 100 },
   netToGrossFactor: { min: 0.3, max: 1 },
+  // Below ~4m a "court" reads as a light well, not a usable open space; above
+  // ~30m there's rarely enough footprint left on a normal plot for a court to
+  // form at all (scenarioC.ts's own MIN_MEANINGFUL_COURTYARD_SQM check
+  // handles that case gracefully either way, this is just a sane UI range).
+  courtyardRingDepthM: { min: 4, max: 30 },
 };
 
 /** Edges of a (closed) polygon ring, each with its endpoints and length in meters. */
@@ -1406,6 +1411,22 @@ function App() {
             {design === 'C' &&
               'Courtyard / L-block - a perimeter block around an open court; the court itself counts toward open space.'}
           </p>
+
+          {design === 'C' && (
+            <div className="assumption-row">
+              <label>Courtyard depth</label>
+              <input
+                type="number"
+                min={ASSUMPTION_BOUNDS.courtyardRingDepthM.min}
+                max={ASSUMPTION_BOUNDS.courtyardRingDepthM.max}
+                step={0.5}
+                value={assumptions.courtyardRingDepthM}
+                onChange={(ev) => updateAssumption('courtyardRingDepthM', ev.target.value)}
+                onBlur={clampAssumptionOnBlur('courtyardRingDepthM')}
+              />
+              <span>m ring depth</span>
+            </div>
+          )}
 
           <div className="stats">
             {stats.map((s, i) => (
