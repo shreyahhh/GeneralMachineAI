@@ -19,6 +19,12 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: fixed a premultiplied-alpha blending bug washing out the massing's colors
+
+- Reported right after the crease fix: "the shades are still wrong." Sampled actual rendered pixel colors (not assumption) and found the custom WebGL mesh layer's fragment shader was outputting non-premultiplied color while MapLibre has `gl.blendFunc(ONE, ONE_MINUS_SRC_ALPHA)` active for custom layers, which expects premultiplied input - the mismatch made colors render lighter/washed-out than intended, by an amount that depends on whatever's underneath.
+- Fixed with one line: `outColor = vec4(base * alpha, alpha)` instead of `vec4(base, alpha)`. Confirmed via pixel sampling that the rendered wall color shifted to match the expected premultiplied math.
+- `tsc --noEmit` clean, all 150 tests pass, production build clean, 0 console errors.
+
 ## Milestone: fixed a visible crease on the 3D massing's walls
 
 - Reported right after the mesh became visible: "the sides are glitching." Zoomed in and found a real diagonal seam on wall faces - a wall's two top corners can have different heights (ข้อ 49's per-vertex sloped cap), making the quad non-planar, and the old per-vertex height-gradient color interpolated differently across the quad's two triangles.

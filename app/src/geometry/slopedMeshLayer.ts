@@ -36,7 +36,13 @@ const FRAGMENT_SHADER = `#version 300 es
     vec3 roofColor = mix(vec3(0.13, 0.33, 0.57), vec3(0.28, 0.55, 0.78), v_heightFrac);
     vec3 wallColor = vec3(0.13, 0.33, 0.57);
     vec3 base = v_isWall > 0.5 ? wallColor : roofColor;
-    outColor = vec4(base, 0.85);
+    float alpha = 0.85;
+    // Premultiplied: MapLibre sets gl.blendFunc(ONE, ONE_MINUS_SRC_ALPHA) for
+    // custom layers and expects rgb already scaled by alpha. Un-premultiplied
+    // output blends inconsistently with whatever's drawn underneath (map
+    // tiles, other layers), making the same intended color read as a
+    // different, washed-out shade depending on what's behind it.
+    outColor = vec4(base * alpha, alpha);
   }
 `;
 
