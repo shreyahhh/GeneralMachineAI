@@ -194,7 +194,7 @@
         "requires": "NO high-rise (>=23m) AND no single-floor-or-total XL (>=10,000 sqm) building may be built on this plot at all, regardless of zoning FAR"
       }
     ],
-    "resolved_for_chosen_site": "Krung Thon Buri Road measures 73.37m ROW (user-confirmed via Google Maps). This clears the >=18.00m tier with large margin, so the 30,000 sqm floor-area cap for narrower-fronting buildings does NOT apply - any floor area up to the zoning FAR (6:1) and the MR33 ข้อ 5 FAR<=10:1 ceiling is frontage-eligible. Still need to confirm the plot has >=12m of frontage on this road AND that it connects to another public road with ROW >=18m (per ข้อ 2 วรรคสอง) - check the actual plot boundary once drawn.",
+    "resolved_for_chosen_site": "Krung Thon Buri Road measures 77.7m ROW at this site's actual location (superseding the earlier 73.37m reading taken at a different point on the same road; see site.frontage_road vs site.default_plot_update_through_lot). This clears the >=18.00m tier with large margin, so the 30,000 sqm floor-area cap for narrower-fronting buildings does NOT apply - any floor area up to the zoning FAR (6:1) and the MR33 ข้อ 5 FAR<=10:1 ceiling is frontage-eligible. The plot's actual frontage length against this road is now checked directly in the tool (>=12m, per ข้อ 2 วรรคสอง); the 'continuous to another qualifying road' half of that clause is still not implemented - see docs/decisions.md's Known gaps.",
     "additional_frontage_clause": {
       "clause": "ข้อ ๒ วรรคสาม",
       "quote_th": "ที่ดินด้านที่ติดถนนสาธารณะตามวรรคหนึ่งและวรรคสอง ต้องมีความกว้างไม่น้อยกว่า 12.00 เมตร ยาวต่อเนื่องกันโดยตลอดจนถึงบริเวณที่ตั้งของอาคาร และที่ดินนั้นต้องว่างเพื่อสามารถใช้เป็นทางเข้าออกของรถดับเพลิงได้โดยสะดวกด้วย",
@@ -259,7 +259,7 @@
         }
       ],
       "measurement_warning": "Tier 1 measures from the road CENTERLINE; tiers 2 and 3 measure from the road BOUNDARY (ROW edge). Do not apply the same reference line across all three tiers.",
-      "resolved_for_chosen_site": "Krung Thon Buri Road at 73.37m ROW falls in the '>20m' tier (ข้อ 50(3)): flat 2m setback from the road boundary. This is the smallest/simplest tier in the table - the setback does not keep scaling up for extra-wide roads beyond 20m."
+      "resolved_for_chosen_site": "Krung Thon Buri Road at 77.7m ROW (this site's actual, current measurement - see site.default_plot_update_through_lot) falls in the '>20m' tier (ข้อ 50(3)): flat 2m setback from the road boundary. This is the smallest/simplest tier in the table - the setback does not keep scaling up for extra-wide roads beyond 20m. (The superseded 73.37m reading, taken at a different point on the same road, falls in the same tier either way.)"
     },
     "corner_lot_splay": {
       "clause": "ข้อ ๕๑",
