@@ -1,34 +1,27 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from 'terra-draw';
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
-import * as turf from '@turf/turf';
-import type { Feature, Polygon, MultiPolygon } from 'geojson';
+import type { Feature, Polygon } from 'geojson';
 import { SITE, MIN_ROOM_HEIGHT, FAR_BONUS, FAR_BONUS_CAP_PERCENT } from './rules/constants';
-
-// Source documents we have a confirmed public URL for (docs/rules.json meta.primary_sources).
-// Only add an entry here once you have a real, checked URL - no placeholders.
-const SOURCE_URLS: Record<string, string> = {
-  zoning_plan_2556: 'https://download.asa.or.th/03media/04law/cpa/mr56-bma.pdf',
-};
-
-// Turns any "zoning_plan_2556"-style document id inside a citation string into a link
-// to its source PDF, leaving everything else (clause numbers, other doc ids) as plain text.
-function linkifyCitation(text: string): ReactNode[] {
-  const ids = Object.keys(SOURCE_URLS);
-  if (ids.length === 0) return [text];
-  const pattern = new RegExp(`(${ids.join('|')})`, 'g');
-  return text.split(pattern).map((part, i) =>
-    SOURCE_URLS[part] ? (
-      <a key={i} href={SOURCE_URLS[part]} target="_blank" rel="noopener noreferrer">
-        {part}
-      </a>
-    ) : (
-      <span key={i}>{part}</span>
-    )
-  );
-}
+import { linkifyCitation } from './citations';
+import { Aside, SectionHeading } from './panelUI';
+import {
+  TERRA_DRAW_COORDINATE_PRECISION,
+  type Design,
+  massingFeaturesFor,
+  groundFootprintFor,
+  statsFor,
+  checklistFor,
+  estimatedUnitsFor,
+  comparisonRowsFor,
+  plotEdges,
+  roadEdgeFeatures,
+  edgeLabelFeatures,
+  loadPlotIntoDraw,
+  polygonCoordsEqual,
+} from './designDisplay';
 import {
   THROUGH_LOT_PLOT,
   MAIN_ROAD_FACING_EDGE_INDICES,
@@ -37,15 +30,13 @@ import {
 import {
   evaluateScenario,
   DEFAULT_ASSUMPTIONS,
-  type ScenarioResult,
-  type ChecklistItem,
   type BuildingType,
   type ScenarioAssumptions,
   type CourtyardShapeKind,
 } from './scenario';
 import type { FarBonusInputs } from './rules/engine';
-import { evaluatePodiumTowerScenario, type PodiumTowerResult } from './scenarioB';
-import { evaluateCourtyardScenario, type CourtyardResult } from './scenarioC';
+import { evaluatePodiumTowerScenario } from './scenarioB';
+import { evaluateCourtyardScenario } from './scenarioC';
 import { setEdgeLengthM } from './geometry/envelope';
 import { validatePlot, validateRoadSelection, validateCourtyardShape } from './geometry/validation';
 import './App.css';
@@ -59,259 +50,10 @@ const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const CAMERA_3D = { pitch: 55, bearing: -20 };
 const CAMERA_TOP = { pitch: 0, bearing: 0 };
 
-// Terra Draw rejects addFeatures() calls with coordinates more precise than
-// this ("Feature has coordinates with excessive precision") - geodesic-
-// math-derived plots (e.g. THROUGH_LOT_PLOT, built with turf's
-// translate/distance helpers) routinely have 14+ decimal places, far beyond
-// what a real GPS/map-click coordinate would ever have. Must match the
-// adapter's own `coordinatePrecision` below.
-const TERRA_DRAW_COORDINATE_PRECISION = 9;
-
 // Vite bundles maplibre-gl's worker module inline by default, which breaks the
 // `new Worker(...)` construction at runtime in production builds. Serving the
 // worker file as a static asset and pointing MapLibre at it directly fixes it.
 maplibregl.setWorkerUrl(`${import.meta.env.BASE_URL}maplibre-gl-worker.mjs`);
-
-type Design = 'A' | 'B' | 'C';
-
-interface MassingFeature {
-  geometry: Feature<Polygon | MultiPolygon>;
-  baseM: number;
-  heightM: number;
-}
-
-/**
- * Renders each design's sloped-opposite-road height bands (scenario.ts /
- * scenarioB.ts) as adjacent extrusions rather than one flat-topped box. When
- * the design clears the cap everywhere (the common case on this wide-road
- * site), every band's capHeightM >= the proposed height, so this collapses
- * back to a visually flat volume - the stepping only becomes visible once a
- * narrower road (or taller design) actually makes ข้อ 49 bind somewhere,
- * which is exactly when a viewer needs to see it.
- */
-function massingFeaturesFor(
-  design: Design,
-  a: ScenarioResult,
-  b: PodiumTowerResult,
-  c: CourtyardResult
-): MassingFeature[] {
-  const capped = (proposedM: number, capM: number) => (capM === Infinity ? proposedM : Math.min(proposedM, capM));
-  if (design === 'A') {
-    return a.heightBands.map((band) => ({
-      geometry: band.footprint,
-      baseM: 0,
-      heightM: capped(a.heightM, band.capHeightM),
-    }));
-  }
-  if (design === 'C') {
-    return c.massingBands.map((band) => ({
-      geometry: band.footprint,
-      baseM: 0,
-      heightM: capped(c.heightM, band.capHeightM),
-    }));
-  }
-  const features: MassingFeature[] = [];
-  for (const band of b.podiumHeightBands) {
-    features.push({ geometry: band.footprint, baseM: 0, heightM: capped(b.podiumHeightM, band.capHeightM) });
-  }
-  for (const band of b.towerHeightBands) {
-    features.push({
-      geometry: band.footprint,
-      baseM: b.podiumHeightM,
-      heightM: capped(b.totalHeightM, band.capHeightM),
-    });
-  }
-  return features;
-}
-
-/** The outermost at-grade footprint for the current design - what a plan-view (top-down) silhouette looks like. */
-function groundFootprintFor(
-  design: Design,
-  a: ScenarioResult,
-  b: PodiumTowerResult,
-  c: CourtyardResult
-): Feature<Polygon> | Feature<Polygon | MultiPolygon> | null {
-  if (design === 'A') return a.footprint;
-  if (design === 'C') return c.footprint;
-  return b.podiumFootprint;
-}
-
-function statsFor(design: Design, a: ScenarioResult, b: PodiumTowerResult, c: CourtyardResult) {
-  if (design === 'A') {
-    return [
-      { label: 'Footprint', value: `${a.footprintAreaSqm.toFixed(0)} sqm` },
-      { label: 'Floors', value: `${a.floors} (${a.parkingFloors} parking)` },
-      { label: 'Height', value: `${a.heightM.toFixed(1)} m` },
-      { label: 'Units', value: a.parking.estimatedUnits !== null ? `~${a.parking.estimatedUnits}` : '-' },
-    ];
-  }
-  if (design === 'C') {
-    return [
-      {
-        label: 'Footprint',
-        value: `${c.footprintAreaSqm.toFixed(0)} sqm${c.courtyardFormed ? ` (court: ${c.courtyardAreaSqm.toFixed(0)})` : ' (no court)'}`,
-      },
-      { label: 'Floors', value: `${c.floors} (${c.parkingFloors} parking)` },
-      { label: 'Height', value: `${c.heightM.toFixed(1)} m` },
-      { label: 'Units', value: c.parking.estimatedUnits !== null ? `~${c.parking.estimatedUnits}` : '-' },
-    ];
-  }
-  return [
-    { label: 'Podium footprint', value: `${b.podiumFootprintAreaSqm.toFixed(0)} sqm (${b.podiumFloors} fl)` },
-    { label: 'Tower footprint', value: `${b.towerFootprintAreaSqm.toFixed(0)} sqm (${b.towerFloors} fl)` },
-    { label: 'Total height', value: `${b.totalHeightM.toFixed(1)} m` },
-    { label: 'Units', value: b.parking.estimatedUnits !== null ? `~${b.parking.estimatedUnits}` : '-' },
-  ];
-}
-
-function checklistFor(design: Design, a: ScenarioResult, b: PodiumTowerResult, c: CourtyardResult): ChecklistItem[] {
-  if (design === 'A') return a.checklist;
-  if (design === 'C') return c.checklist;
-  return b.checklist;
-}
-
-function estimatedUnitsFor(design: Design, a: ScenarioResult, b: PodiumTowerResult, c: CourtyardResult): number | null {
-  if (design === 'A') return a.parking.estimatedUnits;
-  if (design === 'C') return c.parking.estimatedUnits;
-  return b.parking.estimatedUnits;
-}
-
-/** One row per design for the side-by-side comparison table - floor area,
- * floors, height, units, open space, and a pass/fail count, so a user can
- * scan all three designs at once instead of only ever seeing one at a time. */
-function comparisonRowsFor(a: ScenarioResult, b: PodiumTowerResult, c: CourtyardResult) {
-  const passCount = (items: ChecklistItem[]) => {
-    const checks = items.filter((i) => i.kind !== 'notice');
-    return `${checks.filter((i) => i.pass).length}/${checks.length}`;
-  };
-  return [
-    {
-      design: 'A' as Design,
-      name: 'Full-footprint tower',
-      floorAreaSqm: a.totalFloorAreaSqm,
-      floors: a.floors,
-      heightM: a.heightM,
-      units: a.parking.estimatedUnits,
-      openSpaceSqm: a.openSpace.providedSqm,
-      passCount: passCount(a.checklist),
-    },
-    {
-      design: 'B' as Design,
-      name: 'Podium + recessed tower',
-      floorAreaSqm: b.totalFloorAreaSqm,
-      floors: b.podiumFloors + b.towerFloors,
-      heightM: b.totalHeightM,
-      units: b.parking.estimatedUnits,
-      openSpaceSqm: b.openSpace.providedAtGradeSqm,
-      passCount: passCount(b.checklist),
-    },
-    {
-      design: 'C' as Design,
-      name: 'Courtyard / L-block',
-      floorAreaSqm: c.totalFloorAreaSqm,
-      floors: c.floors,
-      heightM: c.heightM,
-      units: c.parking.estimatedUnits,
-      openSpaceSqm: c.openSpace.providedSqm,
-      passCount: passCount(c.checklist),
-    },
-  ];
-}
-
-/** A short always-visible line with an optional expandable "why?" for anyone who wants the full detail - keeps the panel scannable for a first-time visitor without losing the detail for a curious/technical one. */
-function Aside({ summary, children }: { summary: string; children: ReactNode }) {
-  return (
-    <details className="note-details">
-      <summary>{summary}</summary>
-      <p className="note" style={{ marginTop: 4 }}>
-        {children}
-      </p>
-    </details>
-  );
-}
-
-type IconName = 'plot' | 'roads' | 'building' | 'tune' | 'layers' | 'checklist' | 'bonus';
-
-/** Small single-color line icons for section headers, in the spirit of Google
- * Maps' own panel (a plain wall of bold-caps text labels was part of what
- * read as crowded/templated) - simple shapes only, deliberately avoiding
- * complex hand-copied icon paths that are easy to get subtly wrong. */
-function Icon({ name }: { name: IconName }) {
-  const common = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor' } as const;
-  switch (name) {
-    case 'plot':
-      return (
-        <svg {...common} strokeWidth={1.8}>
-          <path d="M12 21s7-7.2 7-12a7 7 0 1 0-14 0c0 4.8 7 12 7 12z" strokeLinejoin="round" />
-          <circle cx="12" cy="9" r="2.5" />
-        </svg>
-      );
-    case 'roads':
-      return (
-        <svg {...common} strokeWidth={1.8}>
-          <path d="M9 3 4.5 21h4l1-6h5l1 6h4L15 3H9z" strokeLinejoin="round" />
-          <line x1="12" y1="7" x2="12" y2="15" strokeDasharray="2 2" />
-        </svg>
-      );
-    case 'building':
-      return (
-        <svg {...common} strokeWidth={1.8}>
-          <rect x="5" y="3" width="14" height="18" rx="1" />
-          <line x1="8" y1="7" x2="10" y2="7" />
-          <line x1="14" y1="7" x2="16" y2="7" />
-          <line x1="8" y1="11" x2="10" y2="11" />
-          <line x1="14" y1="11" x2="16" y2="11" />
-          <line x1="8" y1="15" x2="10" y2="15" />
-          <line x1="14" y1="15" x2="16" y2="15" />
-          <line x1="10" y1="21" x2="10" y2="18" />
-          <line x1="14" y1="21" x2="14" y2="18" />
-        </svg>
-      );
-    case 'tune':
-      return (
-        <svg {...common} strokeWidth={1.8}>
-          <line x1="4" y1="7" x2="20" y2="7" />
-          <circle cx="15" cy="7" r="2" fill="#fff" />
-          <line x1="4" y1="14" x2="20" y2="14" />
-          <circle cx="9" cy="14" r="2" fill="#fff" />
-          <line x1="4" y1="20" x2="20" y2="20" />
-          <circle cx="17" cy="20" r="2" fill="#fff" />
-        </svg>
-      );
-    case 'layers':
-      return (
-        <svg {...common} strokeWidth={1.8} strokeLinejoin="round">
-          <path d="M12 3 3 8l9 5 9-5-9-5z" />
-          <path d="M3 13l9 5 9-5" />
-        </svg>
-      );
-    case 'checklist':
-      return (
-        <svg {...common} strokeWidth={1.8}>
-          <rect x="4" y="3" width="16" height="18" rx="1.5" />
-          <path d="M8 9.5l1.6 1.6L13 7.5" strokeLinecap="round" strokeLinejoin="round" />
-          <line x1="8" y1="15" x2="16" y2="15" strokeLinecap="round" />
-        </svg>
-      );
-    case 'bonus':
-      return (
-        <svg {...common} strokeWidth={1.8}>
-          <circle cx="12" cy="12" r="9" />
-          <line x1="12" y1="8" x2="12" y2="16" strokeLinecap="round" />
-          <line x1="8" y1="12" x2="16" y2="12" strokeLinecap="round" />
-        </svg>
-      );
-  }
-}
-
-function SectionHeading({ icon, children }: { icon: IconName; children: ReactNode }) {
-  return (
-    <h2>
-      <Icon name={icon} />
-      <span>{children}</span>
-    </h2>
-  );
-}
 
 // Sane real-world bounds for the four editable design assumptions - guards
 // against driving the design into degenerate territory (a 0-floor building,
@@ -332,93 +74,6 @@ const ASSUMPTION_BOUNDS: Record<NumericAssumptionKey, { min: number; max: number
   // handles that case gracefully either way, this is just a sane UI range).
   courtyardRingDepthM: { min: 4, max: 30 },
 };
-
-/** Edges of a (closed) polygon ring, each with its endpoints and length in meters. */
-function plotEdges(plot: Feature<Polygon>): { index: number; lengthM: number }[] {
-  const ring = plot.geometry.coordinates[0];
-  const edgeCount = ring.length - 1;
-  return Array.from({ length: edgeCount }, (_, i) => ({
-    index: i,
-    lengthM: turf.distance(turf.point(ring[i]), turf.point(ring[i + 1]), { units: 'kilometers' }) * 1000,
-  }));
-}
-
-function roadEdgeFeatures(plot: Feature<Polygon>, mainIndices: number[], secondaryIndices: number[]) {
-  const ring = plot.geometry.coordinates[0];
-  const edgeCount = ring.length - 1;
-  const main = mainIndices
-    .filter((i) => i >= 0 && i < edgeCount)
-    .map((i) => turf.lineString([ring[i], ring[i + 1]], { group: 'main' }));
-  const secondary = secondaryIndices
-    .filter((i) => i >= 0 && i < edgeCount)
-    .map((i) => turf.lineString([ring[i], ring[i + 1]], { group: 'secondary' }));
-  return [...main, ...secondary];
-}
-
-/**
- * A numbered label point at each edge's midpoint, color-coded the same as
- * roadEdgeFeatures (red=main, orange=secondary, white=unassigned/neighbor) -
- * drawn directly on the map so "Edge 3" in the side list can be matched to
- * the physical edge on screen without guessing, which the side list alone
- * can't do.
- */
-function edgeLabelFeatures(plot: Feature<Polygon>, mainIndices: number[], secondaryIndices: number[]) {
-  const ring = plot.geometry.coordinates[0];
-  const edgeCount = ring.length - 1;
-  return Array.from({ length: edgeCount }, (_, i) => {
-    const group = mainIndices.includes(i) ? 'main' : secondaryIndices.includes(i) ? 'secondary' : 'neighbor';
-    const mid = turf.midpoint(turf.point(ring[i]), turf.point(ring[i + 1]));
-    mid.properties = { label: String(i + 1), group };
-    return mid;
-  });
-}
-
-/**
- * Loads a plot into Terra Draw's own store as a selected, editable feature -
- * without this, a polygon only becomes draggable/editable once the user
- * explicitly draws one from scratch via the polygon tool. The default site
- * was never added this way, so it could never be dragged or have its
- * vertices moved - only a freshly hand-drawn plot could. Used both on initial
- * mount and after "Reset to default", so the default site is always
- * draggable, not just a user-drawn replacement for it.
- */
-function loadPlotIntoDraw(draw: TerraDraw, plot: Feature<Polygon>): string | number | null {
-  // Round to the adapter's own coordinatePrecision - a geodesic-math-derived
-  // plot can carry 14+ decimal places, which addFeatures rejects outright
-  // ("Feature has coordinates with excessive precision").
-  const round = (n: number) => Number(n.toFixed(TERRA_DRAW_COORDINATE_PRECISION));
-  const roundedRing = plot.geometry.coordinates[0].map(([lng, lat]) => [round(lng), round(lat)]);
-  const results = draw.addFeatures([
-    {
-      type: 'Feature',
-      geometry: { type: 'Polygon', coordinates: [roundedRing] },
-      properties: { mode: 'polygon' },
-    } as any,
-  ]);
-  if (!results[0]?.valid) return null;
-  const snapshot = draw.getSnapshot();
-  const added = snapshot[snapshot.length - 1];
-  if (!added || added.id === undefined) return null;
-  draw.selectFeature(added.id);
-  return added.id;
-}
-
-/**
- * Terra Draw's own `select` mode fires a 'change' (and sometimes 'finish')
- * event for purely internal bookkeeping - e.g. re-selecting an already-loaded
- * feature to add its drag handles - with no actual coordinate change at all.
- * Treating every such event as "the user edited this shape" was flagging the
- * plot as user-edited (switching "Draw your own plot" to "Redraw plot", the
- * footer to "Custom/edited plot", etc.) just from entering courtyard-edit
- * mode, with no drag ever touching the plot. Comparing rounded coordinates
- * (same precision Terra Draw itself stores) tells a real edit apart from a
- * same-shape reselect.
- */
-function polygonCoordsEqual(a: Feature<Polygon>, b: Feature<Polygon>): boolean {
-  const round = (n: number) => Number(n.toFixed(TERRA_DRAW_COORDINATE_PRECISION));
-  const ringOf = (f: Feature<Polygon>) => f.geometry.coordinates[0].map(([lng, lat]) => [round(lng), round(lat)]);
-  return JSON.stringify(ringOf(a)) === JSON.stringify(ringOf(b));
-}
 
 function App() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
