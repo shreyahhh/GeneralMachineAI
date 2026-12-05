@@ -61,34 +61,36 @@ export function sharedRuleChecklistItems(
 
   return [
     {
-      label: `Setbacks applied per edge: ${uniqueSetbacksM.map((s) => `${s}m`).join(', ')}`,
+      label: `How far back from the edges you must build: ${uniqueSetbacksM.map((s) => `${s}m`).join(', ')}`,
       pass: true,
       kind: 'notice',
       detail:
-        "Every edge of the footprint is inset by its own required setback before any design is generated - road edges by the road-width tier, neighbor edges by the boundary/opening rules, both raised to a 6m floor once the building is high-rise/XL. (bma_bylaw_2544 ข้อ 50, 54, 55; mr33_2535 ข้อ 4)",
+        "You can't build right up to the edge of your plot. Each side has its own required gap - a bigger gap next to a road than next to a neighbor, and a bigger gap still once the building counts as a high-rise. These gaps are already carved out of the shape you see on the map. (bma_bylaw_2544 ข้อ 50, 54, 55; mr33_2535 ข้อ 4)",
     },
     {
       label:
         far.bindingConstraint === 'mr33_frontage_cap'
-          ? `Road frontage gate: binding - total floor area capped at ${far.mr33FrontageCapSqm?.toFixed(0)} sqm because the frontage road is narrower than the high-rise/XL width threshold`
-          : "Road frontage gate: not binding - this road's width clears the high-rise/XL frontage threshold",
+          ? `Is the road wide enough for a tall/large building?: No - that limits this plot to ${far.mr33FrontageCapSqm?.toFixed(0)} sqm of total floor area, even though the zoning rules would otherwise allow more`
+          : 'Is the road wide enough for a tall/large building?: Yes - this road is wide enough that it does not limit how much you can build here',
       pass: true,
       kind: 'notice',
       detail:
-        'A high-rise or extra-large building (>=10,000 sqm on any single floor or in total) needs a wide enough road frontage; a narrower road caps how much floor area can be built here regardless of zoning FAR. (mr33_2535 ข้อ 2)',
+        "A really tall or really large building needs to front a wide enough public road, so fire trucks and traffic can actually reach it. If the road is too narrow, the law caps how big the building can be here, no matter what the zoning otherwise allows. (mr33_2535 ข้อ 2)",
     },
     {
       label: classification.isHighRiseOrXl
-        ? 'Classified as high-rise/XL (>=23m tall, or >=10,000 sqm on any floor) - the 6m setback floor, fire-truck lane, and high-rise open-space rules are all in effect'
-        : 'Below the high-rise/XL threshold - ordinary (non-high-rise) setback and open-space rules apply',
+        ? 'Is this a "high-rise" building under Thai law?: Yes - it is 23m tall or more (or very large on one floor), so extra rules kick in: bigger setbacks, a fire-truck lane all the way around, and more open space'
+        : 'Is this a "high-rise" building under Thai law?: No - it stays under the legal size/height that triggers those extra rules',
       pass: true,
       kind: 'notice',
-      detail: 'This single classification decides which of several other rules switch on. (mr33_2535 ข้อ 1)',
+      detail:
+        'This one yes/no answer decides whether several stricter rules apply at all - the setbacks, the fire-truck lane, and the open-space percentage above all change once a building crosses this line. (mr33_2535 ข้อ 1)',
     },
     {
-      label: `Floor-to-floor height: ${floorToFloorM}m vs ${minRoomHeightM}m legal minimum`,
+      label: `Ceiling height per floor: ${floorToFloorM}m (the legal minimum is ${minRoomHeightM}m)`,
       pass: floorToFloorM >= minRoomHeightM,
-      detail: 'Minimum vertical clearance by room use, measured floor to floor. (mr55_2543 ข้อ 22)',
+      detail:
+        'This is the distance from one floor to the next - it decides how many floors fit into the building\'s total height, and the law sets a minimum so rooms aren\'t built uncomfortably short. (mr55_2543 ข้อ 22)',
     },
   ];
 }
@@ -373,57 +375,56 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
   const upperUseLabel = isResidential ? 'residential' : 'office';
   const checklist: ChecklistItem[] = [
     {
-      label: `FAR: ${totalFloorAreaSqm.toFixed(0)} / ${far.effectiveMaxFloorAreaSqm.toFixed(0)} sqm (parking ${(parkingFloors * footprintAreaSqm).toFixed(0)} + ${upperUseLabel} ${upperFloorAreaSqm.toFixed(0)})`,
+      label: `How much can you build (total floor space)?: ${totalFloorAreaSqm.toFixed(0)} / ${far.effectiveMaxFloorAreaSqm.toFixed(0)} sqm used`,
       pass: totalFloorAreaSqm <= far.effectiveMaxFloorAreaSqm,
-      detail:
-        'FAR (floor area ratio) caps how much total floor space you can build relative to the plot size. Parking floors are excluded from this budget, so they don\'t eat into how much you can build above ground. (zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5)',
+      detail: `The law caps your total floor space at a multiple of your plot size. Of the ${totalFloorAreaSqm.toFixed(0)} sqm used here, ${(parkingFloors * footprintAreaSqm).toFixed(0)} sqm is parking and ${upperFloorAreaSqm.toFixed(0)} sqm is ${upperUseLabel} space - parking doesn't count against your limit. (zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5)`,
     },
     {
-      label: `Open space: ${providedOpenSpaceSqm.toFixed(0)} / ${worstOsr.requiredOpenSpaceSqm.toFixed(0)} sqm required (worst of 3 checks, ${openSpacePercent})`,
+      label: `How much open space must you leave?: ${providedOpenSpaceSqm.toFixed(0)} / ${worstOsr.requiredOpenSpaceSqm.toFixed(0)} sqm required`,
       pass: providedOpenSpaceSqm >= worstOsr.requiredOpenSpaceSqm,
-      detail:
-        'A minimum share of the plot must be left as open space (not built over) - 30% for residential, 10% for office. The required amount is checked three different ways and the strictest one wins. (zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52; mr33_2535 ข้อ 6)',
+      detail: `A minimum share of the plot must be left unbuilt - ${openSpacePercent}. There are three separate ways to calculate this requirement, and the strictest one is used here. (zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52; mr33_2535 ข้อ 6)`,
     },
     {
-      label: `Height: ${heightM.toFixed(1)} / ${maxAllowedHeightM === Infinity ? '∞' : maxAllowedHeightM.toFixed(0)} m allowed, worst point of ${heightBands.length}-band sloped opposite-road envelope`,
+      label: `How tall can you build?: ${heightM.toFixed(1)} / ${maxAllowedHeightM === Infinity ? '∞' : maxAllowedHeightM.toFixed(0)} m allowed`,
       pass: heightM <= maxAllowedHeightM,
-      detail: `The taller the building, the farther it must sit back from the road - the limit is 2x the width of the road across from it, checked at every point along the facade rather than as one flat height cap. Floor-to-floor height here is set to ${floorToFloorM}m (you can edit this); the legal minimum is ${isResidential ? '2.60m' : '3.00m'}. (bma_bylaw_2544 ข้อ 49; mr55_2543 ข้อ 22)`,
+      detail: `The closer to the road you build, the shorter it must be - you're allowed up to 2x the width of the road across from you, checked all along the front of the building (not just one flat cap for the whole thing). Each floor here is ${floorToFloorM}m tall (you can edit this); the legal minimum is ${isResidential ? '2.60m' : '3.00m'}. (bma_bylaw_2544 ข้อ 49; mr55_2543 ข้อ 22)`,
     },
     {
       label: classification.isHighRiseOrXl
-        ? `Fire-truck access: ${fireLanePass ? 'every edge clears' : 'at least one edge is under'} the 6m encircling lane once high-rise/XL`
-        : 'Fire-truck access lane: not applicable (below high-rise/XL threshold)',
+        ? `Can a fire truck drive all the way around the building?: ${fireLanePass ? 'Yes, there is a clear 6m path on every side' : 'No - at least one side is too narrow'}`
+        : 'Does the building need a fire-truck access lane?: No - it isn\'t tall or large enough to require one',
       pass: fireLanePass,
       detail:
-        'Fire trucks need a clear path at least 6m wide running all the way around the building. This is checked edge-by-edge on the actual shape, not just assumed from the setback numbers alone. (mr33_2535 ข้อ 3)',
+        'Once a building is tall or large enough, fire trucks need a clear path at least 6m wide running all the way around it - checked side by side on the actual shape, not assumed from the setback numbers alone. (mr33_2535 ข้อ 3)',
     },
     isResidential
       ? {
-          label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required for ~${estimatedUnits} estimated units`,
+          label: `Do you have enough parking?: ${providedParkingSpaces} spaces available (you need ${requiredSpaces} for ~${estimatedUnits} homes)`,
           pass: parkingPass,
-          detail: `Residential buildings need 1 parking space per unit (for units 60 sqm or larger). Unit size (${unitAreaSqm} sqm) and space size (${parkingAreaPerSpaceSqm} sqm) are editable assumptions used to estimate how many units and spaces fit. (bma_bylaw_2544 ข้อ 83(3), 84(3))`,
+          detail: `Housing needs 1 parking space per home (for homes 60 sqm or larger). The size of a home (${unitAreaSqm} sqm) and of a parking space (${parkingAreaPerSpaceSqm} sqm) are both editable estimates used to work out how many of each fit. (bma_bylaw_2544 ข้อ 83(3), 84(3))`,
         }
       : {
-          label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required (office, area-based)`,
+          label: `Do you have enough parking?: ${providedParkingSpaces} spaces available (you need ${requiredSpaces} for this much office space)`,
           pass: parkingPass,
-          detail: `Office buildings need 1 parking space per 60 sqm of office floor area. Space size (${parkingAreaPerSpaceSqm} sqm) is an editable assumption. (bma_bylaw_2544 ข้อ 83(6), 84(6))`,
+          detail: `Offices need 1 parking space per 60 sqm of office floor space. The size of a parking space (${parkingAreaPerSpaceSqm} sqm) is an editable estimate. (bma_bylaw_2544 ข้อ 83(6), 84(6))`,
         },
     isResidential
       ? {
           label: eia.required
-            ? 'EIA filing required (unit count or floor area threshold met)'
-            : 'No EIA filing required at this size',
+            ? 'Do you need government environmental approval?: Yes - this project is large enough to require an Environmental Impact Assessment (EIA) filing before construction'
+            : 'Do you need government environmental approval?: No - this project is below the size that requires one'
+          ,
           pass: true,
           kind: 'notice', // a filing-requirement notice, not a pass/fail legal gate
           detail:
-            'This is a filing requirement, not a pass/fail design limit - that\'s why it shows an info icon rather than a tick or cross. Large residential/condo projects (80+ units or 4,000+ sqm) must file an Environmental Impact Assessment with the government before construction. (MONRE Notification B.E. 2561)',
+            'This is a paperwork requirement, not a design limit - that\'s why it shows an info icon rather than a tick or cross. Large housing projects (80+ homes or 4,000+ sqm) must file an Environmental Impact Assessment with the government before construction starts. (MONRE Notification B.E. 2561)',
         }
       : {
-          label: 'EIA trigger not modeled for office buildings',
+          label: 'Do you need government environmental approval?: Unknown - no confirmed rule found for office buildings',
           pass: true,
           kind: 'notice',
           detail:
-            'The residential EIA threshold (80 units / 4,000 sqm) does not apply to office buildings. This tool could not confirm an office-specific threshold, so it\'s flagged here rather than guessed - check with a licensed consultant before relying on this for an office project.',
+            'The housing-project threshold (80 homes / 4,000 sqm) doesn\'t apply to office buildings, and no office-specific rule could be confirmed from the sources checked. Flagged here rather than guessed - check with a licensed consultant before relying on this for an office project.',
         },
     ...sharedRuleChecklistItems(far, setbacksByEdge, classification, floorToFloorM, isResidential),
   ];

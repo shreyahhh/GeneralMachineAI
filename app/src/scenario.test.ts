@@ -199,7 +199,7 @@ describe('evaluateScenario respects editable assumptions', () => {
     expect(huge.footprintAreaSqm).toBeGreaterThan(huge.far.effectiveMaxFloorAreaSqm);
     expect(huge.floors).toBeGreaterThanOrEqual(1);
     const farItem = huge.checklist[0];
-    expect(farItem.label.startsWith('FAR:')).toBe(true);
+    expect(farItem.label.startsWith('How much can you build')).toBe(true);
     expect(farItem.pass).toBe(false);
   });
 

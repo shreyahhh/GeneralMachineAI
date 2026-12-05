@@ -65,9 +65,9 @@ describe('evaluatePodiumTowerScenario - open space reacts to building type', () 
     const residential = evaluatePodiumTowerScenario({ ...DEFAULT_SCENARIO_INPUT, buildingType: 'residential' });
     const office = evaluatePodiumTowerScenario({ ...DEFAULT_SCENARIO_INPUT, buildingType: 'office' });
     expect(office.openSpace.requiredSqm).not.toBeCloseTo(residential.openSpace.requiredSqm, 0);
-    const officeItem = office.checklist.find((c) => c.label.startsWith('Open space'))!;
+    const officeItem = office.checklist.find((c) => c.label.startsWith('How much open space must you leave'))!;
     expect(officeItem.label).toContain(`${office.openSpace.requiredSqm.toFixed(0)} sqm required`);
-    expect(officeItem.label).toContain('worst of 3 checks');
+    expect(officeItem.detail).toContain('checked three ways');
   });
 });
 

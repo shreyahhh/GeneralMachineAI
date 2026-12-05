@@ -391,56 +391,55 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
 
   const checklist: ChecklistItem[] = [
     {
-      label: `FAR: ${totalFloorAreaSqm.toFixed(0)} / ${far.effectiveMaxFloorAreaSqm.toFixed(0)} sqm (parking ${(parkingFloors * footprintAreaSqm).toFixed(0)} + ${upperUseLabel} ${upperFloorAreaSqm.toFixed(0)})`,
+      label: `How much can you build (total floor space)?: ${totalFloorAreaSqm.toFixed(0)} / ${far.effectiveMaxFloorAreaSqm.toFixed(0)} sqm used`,
       pass: totalFloorAreaSqm <= far.effectiveMaxFloorAreaSqm,
-      detail:
-        'FAR (floor area ratio) caps how much total floor space you can build relative to the plot size. The courtyard\'s own floor area is never counted - each floor\'s usable area is only the ring around it. (zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5)',
+      detail: `The law caps your total floor space at a multiple of your plot size. Of the ${totalFloorAreaSqm.toFixed(0)} sqm used here, ${(parkingFloors * footprintAreaSqm).toFixed(0)} sqm is parking and ${upperFloorAreaSqm.toFixed(0)} sqm is ${upperUseLabel} space - the courtyard's own open area is never counted as floor space, and parking doesn't count against your limit either. (zoning_plan_2556 ข้อ 15(1); mr33_2535 ข้อ 2, 5)`,
     },
     {
-      label: `Open space: ${providedOpenSpaceSqm.toFixed(0)} / ${worstOsr.requiredOpenSpaceSqm.toFixed(0)} sqm required (worst of 3 checks, ${openSpacePercent})`,
+      label: `How much open space must you leave?: ${providedOpenSpaceSqm.toFixed(0)} / ${worstOsr.requiredOpenSpaceSqm.toFixed(0)} sqm required`,
       pass: providedOpenSpaceSqm >= worstOsr.requiredOpenSpaceSqm,
-      detail: `A minimum share of the plot must be left as open space - 30% for residential, 10% for office, checked three ways with the strictest winning. ${courtyardNote} (zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52; mr33_2535 ข้อ 6)`,
+      detail: `A minimum share of the plot must be left unbuilt - ${openSpacePercent}, checked three ways with the strictest one used here. ${courtyardNote} (zoning_plan_2556 ข้อ 15(2); bma_bylaw_2544 ข้อ 52; mr33_2535 ข้อ 6)`,
     },
     {
-      label: `Height: ${heightM.toFixed(1)} / ${maxAllowedHeightM === Infinity ? '∞' : maxAllowedHeightM.toFixed(0)} m allowed, worst point of ${heightBands.length}-band sloped opposite-road envelope`,
+      label: `How tall can you build?: ${heightM.toFixed(1)} / ${maxAllowedHeightM === Infinity ? '∞' : maxAllowedHeightM.toFixed(0)} m allowed`,
       pass: heightM <= maxAllowedHeightM,
-      detail: `The taller the building, the farther it must sit back from the road - checked against the block's outer massing (the courtyard void doesn't change how far out the building's edge sits). Floor-to-floor height here is set to ${floorToFloorM}m (you can edit this); the legal minimum is ${isResidential ? '2.60m' : '3.00m'}. (bma_bylaw_2544 ข้อ 49; mr55_2543 ข้อ 22)`,
+      detail: `The closer to the road you build, the shorter it must be - checked against the block's outer edge (the courtyard void in the middle doesn't change how far out that edge sits). Each floor here is ${floorToFloorM}m tall (you can edit this); the legal minimum is ${isResidential ? '2.60m' : '3.00m'}. (bma_bylaw_2544 ข้อ 49; mr55_2543 ข้อ 22)`,
     },
     {
       label: classification.isHighRiseOrXl
-        ? `Fire-truck access: ${fireLanePass ? 'every edge clears' : 'at least one edge is under'} the 6m encircling lane once high-rise/XL`
-        : 'Fire-truck access lane: not applicable (below high-rise/XL threshold)',
+        ? `Can a fire truck drive all the way around the building?: ${fireLanePass ? 'Yes, there is a clear 6m path on every side' : 'No - at least one side is too narrow'}`
+        : 'Does the building need a fire-truck access lane?: No - it isn\'t tall or large enough to require one',
       pass: fireLanePass,
       detail:
-        'Fire trucks need a clear path at least 6m wide running all the way around the OUTSIDE of the block. This is checked edge-by-edge on the actual shape, not just assumed from the setback numbers alone. (mr33_2535 ข้อ 3)',
+        'Once a building is tall or large enough, fire trucks need a clear path at least 6m wide running all the way around the OUTSIDE of the block - checked side by side on the actual shape, not assumed from the setback numbers alone. (mr33_2535 ข้อ 3)',
     },
     isResidential
       ? {
-          label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required for ~${estimatedUnits} estimated units`,
+          label: `Do you have enough parking?: ${providedParkingSpaces} spaces available (you need ${requiredSpaces} for ~${estimatedUnits} homes)`,
           pass: parkingPass,
-          detail: `Residential buildings need 1 parking space per unit (for units 60 sqm or larger). Unit size (${unitAreaSqm} sqm) and space size (${parkingAreaPerSpaceSqm} sqm) are editable assumptions. (bma_bylaw_2544 ข้อ 83(3), 84(3))`,
+          detail: `Housing needs 1 parking space per home (for homes 60 sqm or larger). The size of a home (${unitAreaSqm} sqm) and of a parking space (${parkingAreaPerSpaceSqm} sqm) are both editable estimates. (bma_bylaw_2544 ข้อ 83(3), 84(3))`,
         }
       : {
-          label: `Parking: ${providedParkingSpaces} spaces provided across ${parkingFloors} floors vs ${requiredSpaces} required (office, area-based)`,
+          label: `Do you have enough parking?: ${providedParkingSpaces} spaces available (you need ${requiredSpaces} for this much office space)`,
           pass: parkingPass,
-          detail: `Office buildings need 1 parking space per 60 sqm of office floor area. Space size (${parkingAreaPerSpaceSqm} sqm) is an editable assumption. (bma_bylaw_2544 ข้อ 83(6), 84(6))`,
+          detail: `Offices need 1 parking space per 60 sqm of office floor space. The size of a parking space (${parkingAreaPerSpaceSqm} sqm) is an editable estimate. (bma_bylaw_2544 ข้อ 83(6), 84(6))`,
         },
     isResidential
       ? {
           label: eia.required
-            ? 'EIA filing required (unit count or floor area threshold met)'
-            : 'No EIA filing required at this size',
+            ? 'Do you need government environmental approval?: Yes - this project is large enough to require an Environmental Impact Assessment (EIA) filing before construction'
+            : 'Do you need government environmental approval?: No - this project is below the size that requires one',
           pass: true,
           kind: 'notice',
           detail:
-            'This is a filing requirement, not a pass/fail design limit. Large residential/condo projects (80+ units or 4,000+ sqm) must file an Environmental Impact Assessment with the government before construction. (MONRE Notification B.E. 2561)',
+            'This is a paperwork requirement, not a design limit. Large housing projects (80+ homes or 4,000+ sqm) must file an Environmental Impact Assessment with the government before construction starts. (MONRE Notification B.E. 2561)',
         }
       : {
-          label: 'EIA trigger not modeled for office buildings',
+          label: 'Do you need government environmental approval?: Unknown - no confirmed rule found for office buildings',
           pass: true,
           kind: 'notice',
           detail:
-            'The residential EIA threshold (80 units / 4,000 sqm) does not apply to office buildings. This tool could not confirm an office-specific threshold, so it\'s flagged here rather than guessed.',
+            'The housing-project threshold (80 homes / 4,000 sqm) doesn\'t apply to office buildings, and no office-specific rule could be confirmed. Flagged here rather than guessed.',
         },
     ...sharedRuleChecklistItems(far, setbacksByEdge, classification, floorToFloorM, isResidential),
   ];
