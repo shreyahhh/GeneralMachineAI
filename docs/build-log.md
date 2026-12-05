@@ -19,6 +19,12 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: full checklist re-audit, plus a real crash found and fixed in the FAR bonus feature
+
+- Re-verified the checklist/calculations across every Design (A/B/C) x building type combination directly on production - every number cross-checks correctly, 0 console errors.
+- Found (via a user report, "if i select any option it just throws this error") and fixed a real crash: ticking any FAR-bonus checkbox threw "distance is required" from deep in the geometry engine. Root cause: the UI sends `{ enabled: true }` alone the instant a checkbox is first ticked, before its numeric field has a value - `Math.max(0, undefined)` is `NaN`, which silently propagated into floor count, height, and the sloped-envelope geometry engine before throwing. Fixed at the engine level (`computeFarBonus`, not the UI) so a missing numeric field always degrades to zero/clamped instead of NaN - the correct place per this session's own hardening principle that the engine shouldn't trust any caller to always send complete input.
+- 6 new regression tests, 144 tests passing, `tsc -b` and production build clean, 0 console errors.
+
 ## Milestone: courtyard shape presets (circle/3-6 sides) + real interactive drag-to-reshape, plus a genuine Terra Draw bug found and fixed
 
 - Added a shape dropdown (rectangle/circle/triangle/square/pentagon/hexagon) and "Edit courtyard shape" - drag the courtyard's own corners on the map, same as the plot, reusing the same draw instance (one editable at a time).

@@ -154,6 +154,59 @@ describe('computeFarBonus', () => {
     expect(r.totalBonusAreaSqm).toBeCloseTo(2000, 5); // still just 20% of base, not 40%
     expect(r.totalBonusPercent).toBeCloseTo(20, 5);
   });
+
+  // Regression: confirmed live - the UI patches `{ enabled: true }` alone the
+  // moment a checkbox is first ticked, before the revealed number input has
+  // a value typed into it, so the matching numeric field is genuinely absent
+  // (not just zero) at that instant. `Math.max(0, undefined)` is `NaN`, which
+  // silently propagated through floor count -> height -> the sloped-envelope
+  // geometry engine and crashed there ("distance is required", from turf's
+  // own required-argument check, which treats NaN as equivalent to missing)
+  // - reported live as "if i select any option it just throws this error."
+  // Every category must degrade to "contributes zero bonus" when enabled
+  // with its number missing, never NaN, and must never throw either way.
+  describe('an enabled category with its numeric field missing (the exact first-toggle UI state)', () => {
+    it('affordable housing', () => {
+      expect(() =>
+        computeFarBonus(BASE_SQM, PLOT_SQM, { affordableHousing: { enabled: true } as any })
+      ).not.toThrow();
+      const r = computeFarBonus(BASE_SQM, PLOT_SQM, { affordableHousing: { enabled: true } as any });
+      expect(r.items[0].bonusAreaSqm).toBe(0);
+      expect(Number.isFinite(r.totalBonusAreaSqm)).toBe(true);
+    });
+
+    it('public open space', () => {
+      const r = computeFarBonus(BASE_SQM, PLOT_SQM, { publicOpenSpace: { enabled: true } as any });
+      expect(r.items[0].bonusAreaSqm).toBe(0);
+      expect(Number.isFinite(r.totalBonusAreaSqm)).toBe(true);
+    });
+
+    it('transit parking', () => {
+      const r = computeFarBonus(BASE_SQM, PLOT_SQM, { transitParking: { enabled: true } as any });
+      expect(r.items[0].bonusAreaSqm).toBe(0);
+      expect(Number.isFinite(r.totalBonusAreaSqm)).toBe(true);
+    });
+
+    it('water retention', () => {
+      const r = computeFarBonus(BASE_SQM, PLOT_SQM, { waterRetention: { enabled: true } as any });
+      expect(r.items[0].bonusAreaSqm).toBe(0);
+      expect(Number.isFinite(r.totalBonusAreaSqm)).toBe(true);
+    });
+
+    it('green building - clamps the missing percent into the valid range rather than propagating NaN', () => {
+      const r = computeFarBonus(BASE_SQM, PLOT_SQM, { greenBuilding: { enabled: true } as any });
+      expect(Number.isFinite(r.items[0].bonusAreaSqm)).toBe(true);
+      expect(Number.isFinite(r.totalBonusAreaSqm)).toBe(true);
+    });
+
+    it('feeds cleanly into computeMaxFloorArea end to end - the actual crash site was several layers downstream of here', () => {
+      expect(() =>
+        computeMaxFloorArea(PLOT_SQM, { rowWidthM: 20 }, { greenBuilding: { enabled: true } as any })
+      ).not.toThrow();
+      const result = computeMaxFloorArea(PLOT_SQM, { rowWidthM: 20 }, { greenBuilding: { enabled: true } as any });
+      expect(Number.isFinite(result.effectiveMaxFloorAreaSqm)).toBe(true);
+    });
+  });
 });
 
 describe('open space checks', () => {

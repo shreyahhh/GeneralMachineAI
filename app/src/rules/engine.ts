@@ -57,6 +57,25 @@ export interface FarBonusResult {
  * (every existing caller before this feature existed) returns a zero bonus,
  * changing nothing about any previously-computed FAR number.
  */
+/** Reads a numeric field off a FAR-bonus category input, defaulting to 0 for
+ * anything that isn't a finite number - a category can be `enabled: true`
+ * with its numeric field still absent/undefined the moment the checkbox is
+ * first ticked (confirmed live: the UI patches `{ enabled: true }` alone on
+ * that first toggle, before the user has typed anything into the revealed
+ * number input), and `Math.max(0, undefined)` is `NaN`, not 0. That NaN was
+ * silently reaching `computeMaxFloorArea` -> floor count -> height -> the
+ * sloped-envelope geometry engine, which has no way to inset a polygon by a
+ * NaN distance and threw ("distance is required", from turf's own
+ * `!value && value !== 0` style required-argument check, which treats NaN as
+ * equivalent to missing). Guarding it here, at the one place every FAR-bonus
+ * number is read, fixes the crash for whichever category is enabled first -
+ * the UI's own missing default was only one of potentially several ways a
+ * caller could hand this function an incomplete input.
+ */
+function numericOrZero(value: number | undefined): number {
+  return Number.isFinite(value) ? (value as number) : 0;
+}
+
 export function computeFarBonus(
   baseZoningFloorAreaSqm: number,
   plotAreaSqm: number,
@@ -66,7 +85,8 @@ export function computeFarBonus(
   const items: FarBonusItem[] = [];
 
   if (inputs.affordableHousing?.enabled) {
-    const rawSqm = Math.max(0, inputs.affordableHousing.areaProvidedSqm) * FAR_BONUS.affordableHousingMultiplier;
+    const rawSqm =
+      Math.max(0, numericOrZero(inputs.affordableHousing.areaProvidedSqm)) * FAR_BONUS.affordableHousingMultiplier;
     items.push({
       key: 'affordableHousing',
       label: 'Affordable / existing-resident housing provided',
@@ -75,7 +95,8 @@ export function computeFarBonus(
     });
   }
   if (inputs.publicOpenSpace?.enabled) {
-    const rawSqm = Math.max(0, inputs.publicOpenSpace.areaProvidedSqm) * FAR_BONUS.publicOpenSpaceMultiplier;
+    const rawSqm =
+      Math.max(0, numericOrZero(inputs.publicOpenSpace.areaProvidedSqm)) * FAR_BONUS.publicOpenSpaceMultiplier;
     items.push({
       key: 'publicOpenSpace',
       label: 'Public open space / plaza provided',
@@ -84,7 +105,8 @@ export function computeFarBonus(
     });
   }
   if (inputs.transitParking?.enabled) {
-    const rawSqm = Math.max(0, inputs.transitParking.extraSpacesProvided) * FAR_BONUS.transitParkingSqmPerSpace;
+    const rawSqm =
+      Math.max(0, numericOrZero(inputs.transitParking.extraSpacesProvided)) * FAR_BONUS.transitParkingSqmPerSpace;
     items.push({
       key: 'transitParking',
       label: 'Extra public parking near a named BTS/MRT station',
@@ -94,7 +116,7 @@ export function computeFarBonus(
   }
   if (inputs.waterRetention?.enabled) {
     const requiredCbm = plotAreaSqm > 0 ? (plotAreaSqm / 50) * FAR_BONUS.waterRetentionCbmPer50Sqm : Infinity;
-    const meetsThreshold = Math.max(0, inputs.waterRetention.retentionProvidedCbm) >= requiredCbm;
+    const meetsThreshold = Math.max(0, numericOrZero(inputs.waterRetention.retentionProvidedCbm)) >= requiredCbm;
     items.push({
       key: 'waterRetention',
       label: 'Stormwater retention capacity provided',
@@ -105,7 +127,7 @@ export function computeFarBonus(
   if (inputs.greenBuilding?.enabled) {
     const pct = Math.min(
       FAR_BONUS.greenBuildingMaxPercent,
-      Math.max(FAR_BONUS.greenBuildingMinPercent, inputs.greenBuilding.bonusPercent)
+      Math.max(FAR_BONUS.greenBuildingMinPercent, numericOrZero(inputs.greenBuilding.bonusPercent))
     );
     items.push({
       key: 'greenBuilding',
