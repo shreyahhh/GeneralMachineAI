@@ -1195,6 +1195,21 @@ function App() {
         <button className="top-view-toggle" onClick={toggleTopView}>
           {isTopView ? '3D view' : 'Top view (see all edges)'}
         </button>
+
+        <div className="rotate-switcher" role="group" aria-label="Rotate view">
+          <button
+            aria-label="Rotate left to see the other sides"
+            onClick={() => mapRef.current?.easeTo({ bearing: mapRef.current.getBearing() - 45, duration: 300 })}
+          >
+            ⟲ Rotate
+          </button>
+          <button
+            aria-label="Rotate right to see the other sides"
+            onClick={() => mapRef.current?.easeTo({ bearing: mapRef.current.getBearing() + 45, duration: 300 })}
+          >
+            Rotate ⟳
+          </button>
+        </div>
       </div>
       <div className="panel">
         <div className="panel-scroll">

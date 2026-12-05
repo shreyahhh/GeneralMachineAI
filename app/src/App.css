@@ -119,6 +119,36 @@ body,
   font-weight: 700;
 }
 
+/* Explicit click-to-spin buttons so seeing the building's other sides never
+   depends on knowing the right-click/ctrl-drag gesture. */
+.rotate-switcher {
+  display: flex;
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  font-family: var(--font);
+}
+
+.rotate-switcher button {
+  background: #fff;
+  color: var(--on-surface-variant);
+  border: none;
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.rotate-switcher button:not(:last-child) {
+  border-right: 1px solid var(--outline);
+}
+
+.rotate-switcher button:hover {
+  background: #f5f5f5;
+}
+
 /* ---------- Side panel ---------- */
 
 /* A real docked sidebar (Google Maps' own results-panel treatment), not a
