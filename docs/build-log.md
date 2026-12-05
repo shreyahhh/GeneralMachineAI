@@ -19,6 +19,12 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: courtyard shape presets (circle/3-6 sides) + real interactive drag-to-reshape, plus a genuine Terra Draw bug found and fixed
+
+- Added a shape dropdown (rectangle/circle/triangle/square/pentagon/hexagon) and "Edit courtyard shape" - drag the courtyard's own corners on the map, same as the plot, reusing the same draw instance (one editable at a time).
+- **Real bug found and fixed via live testing**: dragging the courtyard's corner was silently corrupting the actual plot instead, because Terra Draw's own `'finish'` event turns out to fire on ANY completed coordinate-drag, not just when finishing a freshly-drawn polygon - undocumented behavior this project hadn't hit before. The existing `finish` handler (written only for fresh-plot-drawing) had no awareness of courtyard-edit mode, so it treated the courtyard polygon as a new plot and overwrote the real one. Fixed with the same edit-mode guard already used elsewhere; re-verified with the same drag afterward - plot area stays untouched, courtyard area changes correctly, reset/design-switch all clean.
+- 138 tests passing, `tsc -b` and production build clean, 0 console errors.
+
 ## Milestone: courtyard ring depth is now a live, editable input (there was no control for it at all)
 
 - Promoted the courtyard ring depth from a hardcoded constant to a fifth editable design assumption (`ScenarioAssumptions.courtyardRingDepthM`), same status as unit size/floor-to-floor/parking area/net-to-gross.

@@ -77,6 +77,13 @@ export interface ChecklistItem {
 
 export type BuildingType = 'residential' | 'office';
 
+/** Design C only - which preset to generate the courtyard from when the
+ * user hasn't dragged/edited one of their own (courtyardOverride, below).
+ * 'rectangle' is the original/default; the rest are regular polygons (or a
+ * circle) inscribed the same way - same ring-depth sizing, same orientation
+ * to the building's front, just a different number of sides. */
+export type CourtyardShapeKind = 'rectangle' | 'circle' | 'ngon3' | 'ngon4' | 'ngon5' | 'ngon6';
+
 export interface ScenarioResult {
   plotAreaSqm: number;
   far: ReturnType<typeof computeMaxFloorArea>;
@@ -119,6 +126,17 @@ export interface ScenarioInput {
   secondaryRoadRowWidthM?: number;
   buildingType: BuildingType;
   assumptions: ScenarioAssumptions;
+  /** Design C only - which preset shape to generate the courtyard from.
+   * Defaults to 'rectangle' when undefined. Ignored once courtyardOverride
+   * is set (picking a new shape kind clears the override in the UI, so this
+   * only matters again after a reset). */
+  courtyardShapeKind?: CourtyardShapeKind;
+  /** Design C only - a user-drawn/edited courtyard polygon (real plot
+   * coordinates, same as `plot`), takes priority over the generated preset
+   * when present and valid. Clipped to the footprint and discarded (falling
+   * back to the preset) if it turns out self-intersecting or too small once
+   * clipped - same graceful-degradation contract as the preset path. */
+  courtyardOverride?: Feature<Polygon>;
 }
 
 /**

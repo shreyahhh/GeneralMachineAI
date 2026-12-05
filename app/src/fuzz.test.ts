@@ -3,6 +3,7 @@ import type { Feature, Polygon } from 'geojson';
 import { evaluateScenario, DEFAULT_ASSUMPTIONS, type ScenarioInput } from './scenario';
 import { evaluatePodiumTowerScenario } from './scenarioB';
 import { evaluateCourtyardScenario } from './scenarioC';
+import type { CourtyardShapeKind } from './scenario';
 
 // A tiny seeded PRNG (mulberry32) so a failing seed is reproducible across
 // runs, rather than a flaky one-off from Math.random().
@@ -102,6 +103,7 @@ function randomScenarioInput(rng: () => number, kind: PolygonKind): ScenarioInpu
 }
 
 const KINDS: PolygonKind[] = ['convex', 'concave', 'sliver', 'near-duplicate', 'self-intersecting'];
+const COURTYARD_SHAPE_KINDS: CourtyardShapeKind[] = ['rectangle', 'circle', 'ngon3', 'ngon4', 'ngon5', 'ngon6'];
 
 describe('fuzz: 200 random/adversarial polygons through all three designs never throw', () => {
   it(
@@ -127,10 +129,15 @@ describe('fuzz: 200 random/adversarial polygons through all three designs never 
           failures.push({ seedIndex: i, kind, design: 'B', error: String(err) });
         }
 
+        // Cycles through every courtyard shape kind across iterations
+        // (rather than only ever testing the default rectangle) - the
+        // rotate/bbox/circle/ngon generation path is new code, deserves the
+        // same adversarial-shape coverage as the rectangle path already had.
+        const courtyardShapeKind = COURTYARD_SHAPE_KINDS[i % COURTYARD_SHAPE_KINDS.length];
         try {
-          evaluateCourtyardScenario(input);
+          evaluateCourtyardScenario({ ...input, courtyardShapeKind });
         } catch (err) {
-          failures.push({ seedIndex: i, kind, design: 'C', error: String(err) });
+          failures.push({ seedIndex: i, kind, design: `C (${courtyardShapeKind})`, error: String(err) });
         }
       }
 

@@ -65,6 +65,36 @@ export function validatePlot(plot: Feature<Polygon>): PlotValidationResult {
 }
 
 /**
+ * Lighter-weight than validatePlot() - the courtyard doesn't need its own
+ * min/max area bounds (scenarioC.ts already degrades gracefully when a
+ * user-edited court turns out too small or extends outside the footprint:
+ * it clips to the footprint and falls back to "no court" rather than
+ * crash), it just needs to actually BE a closed, non-self-intersecting
+ * shape before scenarioC.ts tries to clip/difference it.
+ */
+export function validateCourtyardShape(courtyard: Feature<Polygon>): PlotValidationResult {
+  const ring = courtyard.geometry.coordinates[0];
+  if (!ring || ring.length < MIN_PLOT_VERTICES + 1) {
+    return { valid: false, reason: `A courtyard needs at least ${MIN_PLOT_VERTICES} corners.` };
+  }
+  const [firstLng, firstLat] = ring[0];
+  const [lastLng, lastLat] = ring[ring.length - 1];
+  if (firstLng !== lastLng || firstLat !== lastLat) {
+    return { valid: false, reason: 'Courtyard outline is not a closed shape.' };
+  }
+  let kinks: ReturnType<typeof turf.kinks>;
+  try {
+    kinks = turf.kinks(courtyard);
+  } catch {
+    return { valid: false, reason: 'Courtyard outline could not be checked for self-intersection.' };
+  }
+  if (kinks.features.length > 0) {
+    return { valid: false, reason: 'Courtyard outline crosses itself - edges cannot cross.' };
+  }
+  return { valid: true };
+}
+
+/**
  * Without at least one road-facing edge, ข้อ 49's opposite-road height cap
  * has nothing to measure against and silently reports an unlimited allowed
  * height (confirmed: slopedHeightBandsMultiRoad returns capHeightM: Infinity

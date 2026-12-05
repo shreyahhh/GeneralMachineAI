@@ -18,7 +18,7 @@ import {
 } from './rules/engine';
 import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorArea } from './geometry/envelope';
 import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
-import type { ChecklistItem, ScenarioInput } from './scenario';
+import type { ChecklistItem, CourtyardShapeKind, ScenarioInput } from './scenario';
 import { DEFAULT_SCENARIO_INPUT, buildRoadModel } from './scenario';
 
 const ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M = 30;
@@ -38,6 +38,10 @@ export interface CourtyardResult {
   footprintAreaSqm: number;
   courtyardFormed: boolean;
   courtyardAreaSqm: number;
+  /** The actual courtyard hole used (user override or generated preset) -
+   * exposed so the UI can load it into Terra Draw as its own editable
+   * feature. Null whenever courtyardFormed is false. */
+  courtyardPolygon: Feature<Polygon | MultiPolygon> | null;
   floors: number;
   parkingFloors: number;
   upperFloorAreaSqm: number;
@@ -90,29 +94,48 @@ function safeIntersect(
   }
 }
 
+/** A regular N-sided polygon centered at `center`, vertices at `radiusM`
+ * from it - used for the ngon3-ngon6 courtyard presets. First vertex points
+ * due north from center; the whole shape gets rotated to the building's
+ * front bearing by the caller afterward, same as the rectangle preset. */
+function regularPolygonAt(center: [number, number], radiusM: number, sides: number): Feature<Polygon> {
+  const coords: [number, number][] = [];
+  for (let i = 0; i < sides; i++) {
+    const bearingDeg = (360 * i) / sides;
+    const pt = turf.destination(turf.point(center), radiusM, bearingDeg, { units: 'meters' });
+    coords.push(pt.geometry.coordinates as [number, number]);
+  }
+  coords.push(coords[0]);
+  return turf.polygon([coords]);
+}
+
 /**
- * A rectangular court, oriented to the building's own front (the primary
- * road-facing edge's bearing) rather than a shape that just mirrors the
- * outer footprint's own outline - a real perimeter block's court is
- * typically a simple rectangle even on an irregular site, not a scaled copy
- * of the plot's silhouette. Built by rotating the footprint so that bearing
- * lines up with north, taking its axis-aligned bounding box in that rotated
- * frame (now equivalent to an oriented bounding box in the real frame),
- * insetting that box by `ringDepthM` on every side, then rotating back.
- * Finally intersected with the real footprint, since the oriented bounding
- * box's corners can fall outside an irregular/concave footprint even though
- * its center doesn't - without this, the "court" could poke outside the
- * actual building outline on a non-rectangular plot.
+ * Generates the courtyard PRESET for a given shape kind, oriented to the
+ * building's own front (the primary road-facing edge's bearing) rather than
+ * a shape that just mirrors the outer footprint's own outline - a real
+ * perimeter block's court is typically a simple geometric shape even on an
+ * irregular site, not a scaled copy of the plot's silhouette.
  *
- * Returns null (fall back to no court, same as the ring-buffer approach
- * before it) if any step degenerates or the result is too small to be a
- * meaningful court - a concave/narrow plot can legitimately produce no
- * sensible rectangle at this depth.
+ * Every shape kind shares the same sizing method so `ringDepthM` means the
+ * same thing regardless of which one is picked: rotate the footprint so the
+ * front bearing lines up with north, take its axis-aligned bounding box in
+ * that rotated frame (equivalent to an oriented bounding box in the real
+ * frame), inset that box by `ringDepthM` on every side - for 'rectangle'
+ * that inset box IS the court; for 'circle'/'ngonN' a circle/regular polygon
+ * is inscribed inside it instead, using half its shorter side as the radius.
+ * The result is then rotated back and intersected with the real footprint,
+ * since an oriented shape's corners/edge can fall outside an
+ * irregular/concave footprint even though its center doesn't.
+ *
+ * Returns null (fall back to no court) if any step degenerates or the
+ * result is too small to be a meaningful court - a concave/narrow plot can
+ * legitimately produce no sensible shape at this depth.
  */
-function buildRectangularCourtyard(
+function buildCourtyardPreset(
   outerFootprint: Feature<Polygon>,
   orientationBearingDeg: number,
-  ringDepthM: number
+  ringDepthM: number,
+  shapeKind: CourtyardShapeKind
 ): Feature<Polygon | MultiPolygon> | null {
   let pivot: Feature<Point>;
   try {
@@ -139,16 +162,35 @@ function buildRectangularCourtyard(
   const insetRect = safeBuffer(bboxRect, ringDepthM);
   if (!insetRect || polygonAreaSqm(insetRect) <= 0) return null;
 
+  let shapeInRotatedFrame: Feature<Polygon> | null = insetRect;
+  if (shapeKind !== 'rectangle') {
+    try {
+      const [minX, minY, maxX, maxY] = turf.bbox(insetRect);
+      const center: [number, number] = [(minX + maxX) / 2, (minY + maxY) / 2];
+      const widthM = turf.distance(turf.point([minX, center[1]]), turf.point([maxX, center[1]]), { units: 'meters' });
+      const heightM = turf.distance(turf.point([center[0], minY]), turf.point([center[0], maxY]), { units: 'meters' });
+      const radiusM = Math.min(widthM, heightM) / 2;
+      if (radiusM <= 0) return null;
+      shapeInRotatedFrame =
+        shapeKind === 'circle'
+          ? (turf.circle(center, radiusM, { units: 'meters', steps: 48 }) as Feature<Polygon>)
+          : regularPolygonAt(center, radiusM, shapeKind === 'ngon3' ? 3 : shapeKind === 'ngon4' ? 4 : shapeKind === 'ngon5' ? 5 : 6);
+    } catch {
+      return null;
+    }
+  }
+  if (!shapeInRotatedFrame) return null;
+
   let rotatedBack: Feature<Polygon> | null;
   try {
-    rotatedBack = turf.transformRotate(insetRect, orientationBearingDeg, { pivot }) as Feature<Polygon>;
+    rotatedBack = turf.transformRotate(shapeInRotatedFrame, orientationBearingDeg, { pivot }) as Feature<Polygon>;
   } catch {
     return null;
   }
   if (!rotatedBack) return null;
 
   // Clip to the real (possibly irregular/concave) footprint - the rotated
-  // rectangle's corners aren't guaranteed to stay inside it.
+  // shape's corners/edge aren't guaranteed to stay inside it.
   const clipped = safeIntersect(outerFootprint, rotatedBack);
   if (!clipped || polygonAreaSqm(clipped) <= 0) return null;
   return clipped;
@@ -234,25 +276,47 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
       ? turf.bearing(turf.point(ring[primaryEdgeIndex]), turf.point(ring[primaryEdgeIndex + 1]))
       : 0;
 
-  // Carve the courtyard: a rectangle oriented to the building's front,
-  // inset from the footprint's own oriented bounding box by the editable
-  // courtyardRingDepthM assumption - a real perimeter block's court is
-  // typically a simple rectangle, not a scaled copy of an irregular plot's
-  // silhouette. Degrades to "no court" (solid outer footprint) if any step
-  // degenerates or the resulting court is too small to be meaningful.
+  // Carve the courtyard. Three ways to get its shape, tried in order:
+  // 1. The user's own dragged/edited shape (courtyardOverride), if present
+  //    and not self-intersecting - clipped to the footprint since a hand-
+  //    edited shape isn't guaranteed to stay fully inside it.
+  // 2. Otherwise, generate a preset (rectangle/circle/ngonN) oriented to the
+  //    building's front, sized by the editable courtyardRingDepthM.
+  // Either way, degrades to "no court" (solid outer footprint) if the result
+  // degenerates or is too small to be meaningful - never a crash, never a
+  // forced degenerate court.
   let courtyardFormed = false;
   let courtyardAreaSqm = 0;
   let innerHole: Feature<Polygon | MultiPolygon> | null = null;
   let footprint: Feature<Polygon | MultiPolygon> | null = outerFootprint;
   if (outerFootprint) {
-    const rectangularCourt = buildRectangularCourtyard(outerFootprint, orientationBearingDeg, courtyardRingDepthM);
-    if (rectangularCourt && polygonAreaSqm(rectangularCourt) >= MIN_MEANINGFUL_COURTYARD_SQM) {
-      const carved = safeDifference(outerFootprint, rectangularCourt);
+    let candidateCourt: Feature<Polygon | MultiPolygon> | null = null;
+
+    const override = input.courtyardOverride;
+    if (override) {
+      let overrideSelfIntersects = true;
+      try {
+        overrideSelfIntersects = turf.kinks(override).features.length > 0;
+      } catch {
+        overrideSelfIntersects = true;
+      }
+      if (!overrideSelfIntersects) {
+        candidateCourt = safeIntersect(outerFootprint, override);
+      }
+    }
+
+    if (!candidateCourt) {
+      const shapeKind = input.courtyardShapeKind ?? 'rectangle';
+      candidateCourt = buildCourtyardPreset(outerFootprint, orientationBearingDeg, courtyardRingDepthM, shapeKind);
+    }
+
+    if (candidateCourt && polygonAreaSqm(candidateCourt) >= MIN_MEANINGFUL_COURTYARD_SQM) {
+      const carved = safeDifference(outerFootprint, candidateCourt);
       if (carved) {
         footprint = carved;
-        innerHole = rectangularCourt;
+        innerHole = candidateCourt;
         courtyardFormed = true;
-        courtyardAreaSqm = polygonAreaSqm(rectangularCourt);
+        courtyardAreaSqm = polygonAreaSqm(candidateCourt);
       }
     }
   }
@@ -388,6 +452,7 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
     footprintAreaSqm,
     courtyardFormed,
     courtyardAreaSqm,
+    courtyardPolygon: innerHole,
     floors,
     parkingFloors,
     upperFloorAreaSqm,

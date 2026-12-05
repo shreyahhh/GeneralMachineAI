@@ -483,7 +483,8 @@ body,
   width: 90px;
 }
 
-input[type='number'] {
+input[type='number'],
+select {
   background: var(--surface-variant);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -494,7 +495,12 @@ input[type='number'] {
   transition: border-color 0.12s ease, background-color 0.12s ease;
 }
 
-input[type='number']:focus {
+select {
+  cursor: pointer;
+}
+
+input[type='number']:focus,
+select:focus {
   outline: none;
   border-color: var(--primary);
   background: var(--surface);
@@ -524,6 +530,10 @@ input[type='checkbox'] {
 
 .assumption-row input[type='number'] {
   width: 80px;
+}
+
+.assumption-row select {
+  width: 170px;
 }
 
 .assumption-row span {

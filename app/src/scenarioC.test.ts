@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import * as turf from '@turf/turf';
 import { evaluateCourtyardScenario } from './scenarioC';
 import { DEFAULT_SCENARIO_INPUT } from './scenario';
 
@@ -155,6 +156,117 @@ describe('evaluateCourtyardScenario respects the editable courtyard ring depth',
         assumptions: { ...DEFAULT_SCENARIO_INPUT.assumptions, courtyardRingDepthM: 100 },
       })
     ).not.toThrow();
+  });
+});
+
+describe('evaluateCourtyardScenario shape presets (circle, ngon3-6)', () => {
+  it('forms a circular court when courtyardShapeKind is "circle"', () => {
+    const r = evaluateCourtyardScenario({ ...DEFAULT_SCENARIO_INPUT, courtyardShapeKind: 'circle' });
+    expect(r.courtyardFormed).toBe(true);
+    // A circle approximated with many steps has far more than 5 vertices,
+    // unlike the rectangle default - confirms a genuinely different shape
+    // was generated, not just the rectangle relabeled.
+    if (r.footprint?.geometry.type === 'Polygon') {
+      const holeRing = r.footprint.geometry.coordinates[1];
+      expect(holeRing!.length).toBeGreaterThan(20);
+    }
+  });
+
+  it.each(['ngon3', 'ngon4', 'ngon5', 'ngon6'] as const)('forms a %s-sided court for shape kind %s', (shapeKind) => {
+    const expectedSides = { ngon3: 3, ngon4: 4, ngon5: 5, ngon6: 6 }[shapeKind];
+    // A shallower ring depth than the 11m default - a triangle inscribed in
+    // the same radius as a rectangle has a much smaller area (~40% of a
+    // square's for the same radius), so at the default depth a triangle
+    // alone can legitimately fall under MIN_MEANINGFUL_COURTYARD_SQM on this
+    // site while the other shapes still clear it. A shallower depth (bigger
+    // radius) gives every shape kind room to form, which is what this test
+    // actually wants to check (the N-gon generation itself, not whether a
+    // small shape clears the meaningfulness floor - that's its own concern).
+    const r = evaluateCourtyardScenario({
+      ...DEFAULT_SCENARIO_INPUT,
+      assumptions: { ...DEFAULT_SCENARIO_INPUT.assumptions, courtyardRingDepthM: 4 },
+      courtyardShapeKind: shapeKind,
+    });
+    expect(r.courtyardFormed).toBe(true);
+    if (r.footprint?.geometry.type === 'Polygon') {
+      const holeRing = r.footprint.geometry.coordinates[1];
+      // A closed N-gon ring is N+1 points (N corners + the repeated first) -
+      // clipping to the (near-rectangular) default footprint can add a
+      // couple of extra corners, so allow a little slack either way.
+      expect(holeRing!.length).toBeGreaterThanOrEqual(expectedSides);
+      expect(holeRing!.length).toBeLessThanOrEqual(expectedSides + 3);
+    }
+  });
+
+  it('never throws for any shape kind, even on a plot too small for a meaningful court', () => {
+    const tinyPlot = {
+      type: 'Feature' as const,
+      properties: {},
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [100.51, 13.72],
+            [100.510081, 13.72],
+            [100.510081, 13.720081],
+            [100.51, 13.720081],
+            [100.51, 13.72],
+          ],
+        ],
+      },
+    };
+    for (const shapeKind of ['rectangle', 'circle', 'ngon3', 'ngon4', 'ngon5', 'ngon6'] as const) {
+      expect(() =>
+        evaluateCourtyardScenario({
+          ...DEFAULT_SCENARIO_INPUT,
+          plot: tinyPlot,
+          roadFacingEdgeIndices: [0],
+          secondaryRoadFacingEdgeIndices: [],
+          courtyardShapeKind: shapeKind,
+        })
+      ).not.toThrow();
+    }
+  });
+});
+
+describe('evaluateCourtyardScenario respects a user-drawn courtyard override', () => {
+  it('uses the override shape instead of generating a preset, when valid', () => {
+    const base = evaluateCourtyardScenario();
+    expect(base.courtyardPolygon).toBeTruthy();
+    // Shift the generated courtyard slightly within the footprint and feed
+    // it back in as an "edited" shape - a stand-in for a real drag gesture.
+    const shifted = turf.transformTranslate(base.courtyardPolygon!, 1, 90, { units: 'meters' }) as any;
+    const withOverride = evaluateCourtyardScenario({ ...DEFAULT_SCENARIO_INPUT, courtyardOverride: shifted });
+    expect(withOverride.courtyardFormed).toBe(true);
+    // Different center than the auto-generated one, proving the override
+    // was actually used rather than silently ignored.
+    const baseCenter = turf.centroid(base.courtyardPolygon! as any).geometry.coordinates;
+    const overrideCenter = turf.centroid(withOverride.courtyardPolygon! as any).geometry.coordinates;
+    expect(overrideCenter[0]).not.toBeCloseTo(baseCenter[0], 8);
+  });
+
+  it('falls back to the generated preset when the override self-intersects', () => {
+    const bowtieOverride = {
+      type: 'Feature' as const,
+      properties: {},
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [100.5105, 13.7196],
+            [100.5107, 13.7198],
+            [100.5107, 13.7196],
+            [100.5105, 13.7198],
+            [100.5105, 13.7196],
+          ],
+        ],
+      },
+    };
+    const r = evaluateCourtyardScenario({ ...DEFAULT_SCENARIO_INPUT, courtyardOverride: bowtieOverride });
+    expect(() => evaluateCourtyardScenario({ ...DEFAULT_SCENARIO_INPUT, courtyardOverride: bowtieOverride })).not.toThrow();
+    // Should still form a court (from the fallback preset), not silently
+    // give up just because the override was bad.
+    expect(r.courtyardFormed).toBe(true);
   });
 });
 

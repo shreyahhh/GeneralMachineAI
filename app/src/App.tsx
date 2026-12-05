@@ -18,6 +18,7 @@ import {
   type ChecklistItem,
   type BuildingType,
   type ScenarioAssumptions,
+  type CourtyardShapeKind,
 } from './scenario';
 import type { FarBonusInputs } from './rules/engine';
 import { evaluatePodiumTowerScenario, type PodiumTowerResult } from './scenarioB';
@@ -25,7 +26,7 @@ import { evaluateCourtyardScenario, type CourtyardResult } from './scenarioC';
 import { setEdgeLengthM } from './geometry/envelope';
 import { buildSlopedRoofMesh, type SlopedRoofMesh } from './geometry/slopedEnvelope';
 import { SlopedRoofLayer } from './geometry/slopedMeshLayer';
-import { validatePlot, validateRoadSelection } from './geometry/validation';
+import { validatePlot, validateRoadSelection, validateCourtyardShape } from './geometry/validation';
 import './App.css';
 
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -411,6 +412,7 @@ function App() {
   const drawRef = useRef<TerraDraw | null>(null);
   const controlsStackRef = useRef<HTMLDivElement | null>(null);
   const drawnFeatureIdRef = useRef<string | number | null>(null);
+  const courtyardFeatureIdRef = useRef<string | number | null>(null);
   const baseStyleLayerIdsRef = useRef<string[]>([]);
   const slopedMeshLayerRef = useRef<SlopedRoofLayer | null>(null);
 
@@ -438,6 +440,24 @@ function App() {
   // reason is shown inline, rather than letting a bad shape reach the
   // geometry engine or silently reverting with no explanation.
   const [plotValidationError, setPlotValidationError] = useState<string | null>(null);
+
+  // Design C only - which preset the courtyard is generated from, a
+  // user-edited override (null = use the generated preset), and whether the
+  // current courtyard is the user's own edit (mirrors isUserPlot). Editing
+  // the courtyard reuses the same Terra Draw instance as the plot, one at a
+  // time (never both simultaneously draggable) - isEditingCourtyard tracks
+  // which one Terra Draw's store currently holds.
+  const [courtyardShapeKind, setCourtyardShapeKind] = useState<CourtyardShapeKind>('rectangle');
+  const [courtyardOverride, setCourtyardOverride] = useState<Feature<Polygon> | null>(null);
+  const [isUserCourtyard, setIsUserCourtyard] = useState(false);
+  const [isEditingCourtyard, setIsEditingCourtyard] = useState(false);
+  // The 'change' handler below is registered once at mount, so it can't see
+  // later `isEditingCourtyard` state directly - this ref mirrors it so the
+  // handler always reads the current value instead of a stale closure.
+  const isEditingCourtyardRef = useRef(false);
+  useEffect(() => {
+    isEditingCourtyardRef.current = isEditingCourtyard;
+  }, [isEditingCourtyard]);
 
   // Shared guard for any "must be a positive number" field (road width, edge
   // length, every assumption) - ignores an empty/non-finite/zero-or-negative
@@ -506,6 +526,8 @@ function App() {
       secondaryRoadRowWidthM,
       buildingType,
       assumptions,
+      courtyardShapeKind,
+      courtyardOverride: courtyardOverride ?? undefined,
     }),
     [
       plot,
@@ -515,6 +537,8 @@ function App() {
       secondaryRoadRowWidthM,
       buildingType,
       assumptions,
+      courtyardShapeKind,
+      courtyardOverride,
     ]
   );
   const scenarioA = useMemo(() => evaluateScenario(scenarioInput), [scenarioInput]);
@@ -724,6 +748,16 @@ function App() {
       drawRef.current = draw;
 
       draw.on('finish', (id) => {
+        // Confirmed live (not assumed): TerraDrawSelectMode fires 'finish'
+        // not just when a brand-new polygon finishes being drawn, but also
+        // when a coordinate-drag on an EXISTING selected feature completes -
+        // including while editing the courtyard. Without this guard, that
+        // spurious 'finish' event ran this handler's "treat it as a freshly
+        // drawn plot" logic against the courtyard polygon instead (it easily
+        // passes validatePlot()'s generic shape checks), overwriting the
+        // real plot with the courtyard's own shape - a genuine, confirmed
+        // bug, not a hypothetical one.
+        if (isEditingCourtyardRef.current) return;
         const snapshot = draw.getSnapshot();
         const feature = snapshot.find((f) => f.id === id);
         if (!feature || feature.geometry.type !== 'Polygon') return;
@@ -756,6 +790,28 @@ function App() {
 
       draw.on('change', (ids, type) => {
         if (type !== 'update' && type !== 'create') return;
+
+        // While editing the courtyard, Terra Draw's store holds the
+        // courtyard polygon instead of the plot (see enterCourtyardEditMode)
+        // - route drag/reshape events there instead of into the plot path.
+        if (isEditingCourtyardRef.current) {
+          const courtyardId = courtyardFeatureIdRef.current;
+          if (courtyardId === null || !ids.includes(courtyardId)) return;
+          const snapshot = draw.getSnapshot();
+          const feature = snapshot.find((f) => f.id === courtyardId);
+          if (!feature || feature.geometry.type !== 'Polygon') return;
+          const edited = feature as Feature<Polygon>;
+          const validation = validateCourtyardShape(edited);
+          if (!validation.valid) {
+            setPlotValidationError(validation.reason ?? 'Invalid courtyard shape.');
+            return;
+          }
+          setPlotValidationError(null);
+          setCourtyardOverride(edited);
+          setIsUserCourtyard(true);
+          return;
+        }
+
         const currentId = drawnFeatureIdRef.current;
         if (currentId === null || !ids.includes(currentId)) return;
         const snapshot = draw.getSnapshot();
@@ -914,6 +970,8 @@ function App() {
     // from it (threw "no feature with id ... can not delete"); clear() sidesteps it.
     draw.clear();
     drawnFeatureIdRef.current = null;
+    courtyardFeatureIdRef.current = null;
+    setIsEditingCourtyard(false);
     setIsDrawing(true);
     draw.setMode('polygon');
   };
@@ -921,6 +979,8 @@ function App() {
   const resetToSamplePlot = () => {
     const draw = drawRef.current;
     drawnFeatureIdRef.current = null;
+    courtyardFeatureIdRef.current = null;
+    setIsEditingCourtyard(false);
     if (draw) {
       draw.clear();
       draw.setMode('select');
@@ -937,6 +997,50 @@ function App() {
     setRoadRowWidthM(SITE.roadRowWidthM);
     setSecondaryRoadFacingEdgeIndices(SOI_FACING_EDGE_INDICES);
     setSecondaryRoadRowWidthM(SITE.soiRowWidthM);
+  };
+
+  // Lets a user drag/reshape the courtyard directly, the same way the plot
+  // itself is draggable - reuses the SAME Terra Draw instance (one thing
+  // editable at a time, never the plot and the courtyard simultaneously) so
+  // no second drag-handling path or per-feature styling is needed. Loads the
+  // courtyard's CURRENT shape (whatever is actually rendered right now -
+  // generated preset or a previous edit) as the selected, draggable feature.
+  const enterCourtyardEditMode = () => {
+    const draw = drawRef.current;
+    const currentCourtyard = scenarioC.courtyardPolygon;
+    if (!draw || !currentCourtyard || currentCourtyard.geometry.type !== 'Polygon') return;
+    draw.clear();
+    drawnFeatureIdRef.current = null;
+    draw.setMode('select');
+    courtyardFeatureIdRef.current = loadPlotIntoDraw(draw, currentCourtyard as Feature<Polygon>);
+    setIsEditingCourtyard(true);
+    setPlotValidationError(null);
+  };
+
+  // Restores the main plot as the draggable Terra Draw feature - called when
+  // leaving courtyard-edit mode, switching away from Design C, or switching
+  // to a different design while mid-edit.
+  const exitCourtyardEditMode = () => {
+    const draw = drawRef.current;
+    courtyardFeatureIdRef.current = null;
+    if (draw) {
+      draw.clear();
+      draw.setMode('select');
+      drawnFeatureIdRef.current = loadPlotIntoDraw(draw, plot);
+    }
+    setIsEditingCourtyard(false);
+    setPlotValidationError(null);
+  };
+
+  const resetCourtyardShape = () => {
+    if (isEditingCourtyard) exitCourtyardEditMode();
+    setCourtyardOverride(null);
+    setIsUserCourtyard(false);
+  };
+
+  const selectDesign = (next: Design) => {
+    if (isEditingCourtyard && next !== 'C') exitCourtyardEditMode();
+    setDesign(next);
   };
 
   // Each edge can front the main road, the secondary road (soi), or neither
@@ -1395,13 +1499,13 @@ function App() {
         <section className="section">
           <SectionHeading icon="layers">Design</SectionHeading>
           <div className="design-toggle design-toggle-3">
-            <button className={design === 'A' ? 'active' : ''} onClick={() => setDesign('A')}>
+            <button className={design === 'A' ? 'active' : ''} onClick={() => selectDesign('A')}>
               A · Tower
             </button>
-            <button className={design === 'B' ? 'active' : ''} onClick={() => setDesign('B')}>
+            <button className={design === 'B' ? 'active' : ''} onClick={() => selectDesign('B')}>
               B · Podium
             </button>
-            <button className={design === 'C' ? 'active' : ''} onClick={() => setDesign('C')}>
+            <button className={design === 'C' ? 'active' : ''} onClick={() => selectDesign('C')}>
               C · Courtyard
             </button>
           </div>
@@ -1413,19 +1517,69 @@ function App() {
           </p>
 
           {design === 'C' && (
-            <div className="assumption-row">
-              <label>Courtyard depth</label>
-              <input
-                type="number"
-                min={ASSUMPTION_BOUNDS.courtyardRingDepthM.min}
-                max={ASSUMPTION_BOUNDS.courtyardRingDepthM.max}
-                step={0.5}
-                value={assumptions.courtyardRingDepthM}
-                onChange={(ev) => updateAssumption('courtyardRingDepthM', ev.target.value)}
-                onBlur={clampAssumptionOnBlur('courtyardRingDepthM')}
-              />
-              <span>m ring depth</span>
-            </div>
+            <>
+              <div className="assumption-row">
+                <label>Courtyard shape</label>
+                <select
+                  value={courtyardShapeKind}
+                  onChange={(ev) => {
+                    // Picking a new preset starts fresh from it, same as
+                    // "Reset to default" does for the plot - keeping a stale
+                    // custom edit around under a newly-chosen shape kind
+                    // would be confusing (it wouldn't even match the kind
+                    // shown as selected).
+                    if (isEditingCourtyard) exitCourtyardEditMode();
+                    setCourtyardShapeKind(ev.target.value as CourtyardShapeKind);
+                    setCourtyardOverride(null);
+                    setIsUserCourtyard(false);
+                  }}
+                >
+                  <option value="rectangle">Rectangle</option>
+                  <option value="circle">Circle</option>
+                  <option value="ngon3">Triangle (3 sides)</option>
+                  <option value="ngon4">Square (4 sides)</option>
+                  <option value="ngon5">Pentagon (5 sides)</option>
+                  <option value="ngon6">Hexagon (6 sides)</option>
+                </select>
+              </div>
+              <div className="assumption-row">
+                <label>Courtyard depth</label>
+                <input
+                  type="number"
+                  min={ASSUMPTION_BOUNDS.courtyardRingDepthM.min}
+                  max={ASSUMPTION_BOUNDS.courtyardRingDepthM.max}
+                  step={0.5}
+                  value={assumptions.courtyardRingDepthM}
+                  onChange={(ev) => updateAssumption('courtyardRingDepthM', ev.target.value)}
+                  onBlur={clampAssumptionOnBlur('courtyardRingDepthM')}
+                />
+                <span>m ring depth</span>
+              </div>
+              {isUserCourtyard && (
+                <p className="note" style={{ marginTop: 0 }}>
+                  Shape/depth above are ignored while using your own edited courtyard - "Reset courtyard" goes back
+                  to a generated preset.
+                </p>
+              )}
+              <div className="quick-actions" style={{ marginTop: 4 }}>
+                <button
+                  className={isEditingCourtyard ? 'active' : ''}
+                  onClick={() => (isEditingCourtyard ? exitCourtyardEditMode() : enterCourtyardEditMode())}
+                  disabled={!isEditingCourtyard && !scenarioC.courtyardFormed}
+                >
+                  {isEditingCourtyard ? 'Done editing courtyard' : 'Edit courtyard shape'}
+                </button>
+                <button onClick={resetCourtyardShape} disabled={!isUserCourtyard}>
+                  Reset courtyard
+                </button>
+              </div>
+              {isEditingCourtyard && (
+                <p className="note" style={{ marginTop: 6 }}>
+                  Drag any corner of the courtyard on the map to reshape it - the envelope updates live. Click
+                  "Done editing courtyard" (or switch design) when finished.
+                </p>
+              )}
+            </>
           )}
 
           <div className="stats">
@@ -1459,7 +1613,7 @@ function App() {
               {comparisonRows.map((row) => (
                 <tr key={row.design} className={row.design === design ? 'active-row' : ''}>
                   <td>
-                    <button className="comparison-row-select" onClick={() => setDesign(row.design)}>
+                    <button className="comparison-row-select" onClick={() => selectDesign(row.design)}>
                       {row.design} · {row.name}
                     </button>
                   </td>
