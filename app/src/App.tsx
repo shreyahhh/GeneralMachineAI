@@ -1453,7 +1453,7 @@ function App() {
                   updateFarBonus('affordableHousing', { areaProvidedSqm: Number(ev.target.value) || 0 })
                 }
               />
-              <span>sqm (4x bonus, ข้อ 52)</span>
+              <span>sqm (4x bonus, ข้อ 52) - type an amount, 0 adds no bonus</span>
             </div>
           )}
 
@@ -1479,7 +1479,7 @@ function App() {
                   updateFarBonus('publicOpenSpace', { areaProvidedSqm: Number(ev.target.value) || 0 })
                 }
               />
-              <span>sqm (5x bonus, ข้อ 53 - Y.8-Y.10/พ.2-พ.5 only)</span>
+              <span>sqm (5x bonus, ข้อ 53 - Y.8-Y.10/พ.2-พ.5 only) - type an amount, 0 adds no bonus</span>
             </div>
           )}
 
@@ -1505,7 +1505,7 @@ function App() {
                   updateFarBonus('transitParking', { extraSpacesProvided: Number(ev.target.value) || 0 })
                 }
               />
-              <span>spaces (30 sqm/space, ข้อ 54 - transit-area sites only)</span>
+              <span>spaces (30 sqm/space, ข้อ 54 - transit-area sites only) - type an amount, 0 adds no bonus</span>
             </div>
           )}
 
@@ -1531,7 +1531,7 @@ function App() {
                   updateFarBonus('waterRetention', { retentionProvidedCbm: Number(ev.target.value) || 0 })
                 }
               />
-              <span>cbm (needs &ge;1 cbm/50sqm of plot, ข้อ 55)</span>
+              <span>cbm (needs &ge;1 cbm/50sqm of plot, ข้อ 55) - below that, this adds no bonus</span>
             </div>
           )}
 
