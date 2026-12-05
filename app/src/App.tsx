@@ -21,6 +21,7 @@ import {
 } from './scenario';
 import { evaluatePodiumTowerScenario, type PodiumTowerResult } from './scenarioB';
 import { setEdgeLengthM } from './geometry/envelope';
+import { validatePlot, validateRoadSelection } from './geometry/validation';
 import './App.css';
 
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -312,6 +313,23 @@ function App() {
   const [isTopView, setIsTopView] = useState(false);
   const [basemap, setBasemap] = useState<'map' | 'satellite'>('map');
   const [assumptions, setAssumptions] = useState<ScenarioAssumptions>(DEFAULT_ASSUMPTIONS);
+  // Set when a drawn/edited plot fails validation (self-intersecting, too few
+  // vertices, area out of range) - the last valid `plot` is kept and this
+  // reason is shown inline, rather than letting a bad shape reach the
+  // geometry engine or silently reverting with no explanation.
+  const [plotValidationError, setPlotValidationError] = useState<string | null>(null);
+
+  // Shared guard for any "must be a positive number" field (road width, edge
+  // length, every assumption) - ignores an empty/non-finite/zero-or-negative
+  // value and keeps whatever was there before, rather than letting 0 or NaN
+  // reach the scenario engine (0 road width, 0 floor-to-floor and the like
+  // can produce nonsense or divide-by-zero results several layers down).
+  const parsePositiveOrKeep = (rawValue: string, previous: number): number => {
+    if (rawValue === '') return previous;
+    const value = Number(rawValue);
+    if (!Number.isFinite(value) || value <= 0) return previous;
+    return value;
+  };
 
   const updateAssumption = <K extends keyof ScenarioAssumptions>(key: K, rawValue: string) => {
     // Ignore a momentarily-empty field (e.g. select-all-and-retype) rather
@@ -320,7 +338,7 @@ function App() {
     // part of what read as "a little glitchy."
     if (rawValue === '') return;
     const value = Number(rawValue);
-    if (!Number.isFinite(value)) return;
+    if (!Number.isFinite(value) || value <= 0) return;
     setAssumptions((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -561,11 +579,25 @@ function App() {
         const snapshot = draw.getSnapshot();
         const feature = snapshot.find((f) => f.id === id);
         if (!feature || feature.geometry.type !== 'Polygon') return;
+        const freshlyDrawn = feature as Feature<Polygon>;
+        const validation = validatePlot(freshlyDrawn);
+        if (!validation.valid) {
+          // Leave the invalid shape selected in Terra Draw's own store so the
+          // user can see and fix it (drag a corner, etc.) - just don't feed it
+          // to the scenario pipeline or treat it as the new plot.
+          setPlotValidationError(validation.reason ?? 'Invalid plot shape.');
+          drawnFeatureIdRef.current = id;
+          setIsDrawing(false);
+          draw.setMode('select');
+          draw.selectFeature(id);
+          return;
+        }
+        setPlotValidationError(null);
         // No extra cleanup needed here: startDrawingPlot() already clears the
         // whole store before entering polygon mode, so this is always the
         // only feature present when 'finish' fires.
         drawnFeatureIdRef.current = id;
-        setPlot(feature as Feature<Polygon>);
+        setPlot(freshlyDrawn);
         setIsUserPlot(true);
         setRoadFacingEdgeIndices([0]); // sane default; user adjusts via the edge list
         setSecondaryRoadFacingEdgeIndices([]); // a fresh draw starts single-road; mark a second edge if it's a through lot
@@ -581,7 +613,18 @@ function App() {
         const snapshot = draw.getSnapshot();
         const feature = snapshot.find((f) => f.id === currentId);
         if (!feature || feature.geometry.type !== 'Polygon') return;
-        const newEdgeCount = feature.geometry.coordinates[0].length - 1;
+        const edited = feature as Feature<Polygon>;
+        const validation = validatePlot(edited);
+        if (!validation.valid) {
+          // Keep the last valid `plot` state (and the scenario results
+          // computed from it) - the shape being dragged in Terra Draw's own
+          // view is allowed to look wrong mid-gesture, but nothing downstream
+          // ever sees it until it's valid again.
+          setPlotValidationError(validation.reason ?? 'Invalid plot shape.');
+          return;
+        }
+        setPlotValidationError(null);
+        const newEdgeCount = edited.geometry.coordinates[0].length - 1;
         if (newEdgeCount !== edgeCountRef.current) {
           // A midpoint drag (insert) or coordinate delete changed which
           // physical edge each index refers to - start the road-facing
@@ -590,7 +633,7 @@ function App() {
           setRoadFacingEdgeIndices([0]);
           setSecondaryRoadFacingEdgeIndices([]);
         }
-        setPlot(feature as Feature<Polygon>);
+        setPlot(edited);
         setIsUserPlot(true);
       });
 
@@ -732,6 +775,7 @@ function App() {
     }
     setIsDrawing(false);
     setIsUserPlot(false);
+    setPlotValidationError(null);
     setPlot(THROUGH_LOT_PLOT);
     setRoadFacingEdgeIndices(MAIN_ROAD_FACING_EDGE_INDICES);
     setRoadRowWidthM(SITE.roadRowWidthM);
@@ -741,17 +785,34 @@ function App() {
 
   // Each edge can front the main road, the secondary road (soi), or neither
   // (neighbor) - never both at once, so selecting one clears the other.
+  // Unchecking the very last road-facing edge is blocked: with none selected,
+  // the opposite-road height rule has nothing to measure against and
+  // silently reports an unlimited allowed height instead of failing loudly.
   const toggleMainRoadEdge = (index: number) => {
-    setRoadFacingEdgeIndices((prev) =>
-      prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index].sort((a, b) => a - b)
-    );
+    setRoadFacingEdgeIndices((prev) => {
+      const next = prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index].sort((a, b) => a - b);
+      const validation = validateRoadSelection(next, secondaryRoadFacingEdgeIndices);
+      if (!validation.valid) {
+        setPlotValidationError(validation.reason ?? 'Invalid road selection.');
+        return prev;
+      }
+      setPlotValidationError(null);
+      return next;
+    });
     setSecondaryRoadFacingEdgeIndices((prev) => prev.filter((i) => i !== index));
   };
 
   const toggleSecondaryRoadEdge = (index: number) => {
-    setSecondaryRoadFacingEdgeIndices((prev) =>
-      prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index].sort((a, b) => a - b)
-    );
+    setSecondaryRoadFacingEdgeIndices((prev) => {
+      const next = prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index].sort((a, b) => a - b);
+      const validation = validateRoadSelection(roadFacingEdgeIndices, next);
+      if (!validation.valid) {
+        setPlotValidationError(validation.reason ?? 'Invalid road selection.');
+        return prev;
+      }
+      setPlotValidationError(null);
+      return next;
+    });
     setRoadFacingEdgeIndices((prev) => prev.filter((i) => i !== index));
   };
 
@@ -774,6 +835,12 @@ function App() {
   const setEdgeLengthMeters = (index: number, newLengthM: number) => {
     if (!Number.isFinite(newLengthM) || newLengthM < 1) return;
     const updated = setEdgeLengthM(plot, index, newLengthM);
+    const validation = validatePlot(updated);
+    if (!validation.valid) {
+      setPlotValidationError(validation.reason ?? 'Invalid plot shape.');
+      return;
+    }
+    setPlotValidationError(null);
     setPlot(updated);
     setIsUserPlot(true);
     const draw = drawRef.current;
@@ -834,6 +901,9 @@ function App() {
               Click to place each corner, double-click (or press Enter) on the last one to finish. After
               finishing, drag any corner to reshape it - the envelope updates live.
             </p>
+          )}
+          {plotValidationError && (
+            <p className="validation-warning">{plotValidationError} The last valid shape is kept.</p>
           )}
 
           <Aside summary="New here? What this tool does">
@@ -904,7 +974,7 @@ function App() {
               min={0}
               step={0.1}
               value={roadRowWidthM}
-              onChange={(ev) => setRoadRowWidthM(ev.target.value === '' ? roadRowWidthM : Math.max(0, Number(ev.target.value) || 0))}
+              onChange={(ev) => setRoadRowWidthM(parsePositiveOrKeep(ev.target.value, roadRowWidthM))}
             />
             <span>m main road (ROW)</span>
           </div>
@@ -920,11 +990,7 @@ function App() {
                   min={0}
                   step={0.1}
                   value={secondaryRoadRowWidthM}
-                  onChange={(ev) =>
-                    setSecondaryRoadRowWidthM(
-                      ev.target.value === '' ? secondaryRoadRowWidthM : Math.max(0, Number(ev.target.value) || 0)
-                    )
-                  }
+                  onChange={(ev) => setSecondaryRoadRowWidthM(parsePositiveOrKeep(ev.target.value, secondaryRoadRowWidthM))}
                 />
                 <span>m soi (ROW)</span>
               </div>

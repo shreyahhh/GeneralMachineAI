@@ -54,7 +54,13 @@ export function insetPolygonVariable(
     const b = ring[i + 1];
     const setbackM = setbacksByEdge[i];
 
-    const edgeBearing = turf.bearing(turf.point(a), turf.point(b));
+    // Two near-duplicate points (a user-drawn plot with an accidental
+    // double-click, or a fuzzed/degenerate test polygon) give turf.bearing a
+    // near-zero-length edge - still a finite number in practice, but this
+    // guards the case it isn't, rather than letting a NaN bearing silently
+    // propagate into every downstream translate/half-plane call.
+    const edgeBearingRaw = turf.bearing(turf.point(a), turf.point(b));
+    const edgeBearing = Number.isFinite(edgeBearingRaw) ? edgeBearingRaw : 0;
     const inwardBearing = edgeBearing + normalOffsetDeg;
 
     const aShifted = turf.transformTranslate(turf.point(a), setbackM, inwardBearing, {
@@ -84,18 +90,31 @@ export function insetPolygonVariable(
     halfPlanes.push(halfPlane);
   }
 
+  // turf.intersect (via polyclip-ts) can THROW on a degenerate/self-intersecting
+  // input - a bowtie plot, a near-duplicate-point edge, an inset deep enough
+  // to fold a thin footprint over itself - rather than returning null the way
+  // the rest of this function's degenerate-result handling expects. Caught
+  // here so a pathological plot shape degrades to "no footprint" instead of
+  // crashing the whole evaluation; validatePlot() rejects the worst offenders
+  // (self-intersecting, too-small) before they ever reach this function, but
+  // this is the last line of defense for anything that still slips through.
+  const safeIntersectPair = (a: Feature<Polygon>, b: Feature<Polygon>): Feature<Polygon> | null => {
+    try {
+      return (turf.intersect(turf.featureCollection([a, b])) as Feature<Polygon> | null) ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   let result: Feature<Polygon> | null = halfPlanes[0] ?? null;
   for (let i = 1; i < halfPlanes.length && result; i++) {
-    const fc = turf.featureCollection([result, halfPlanes[i]]);
-    const intersection: Feature<Polygon> | null = turf.intersect(fc) as Feature<Polygon> | null;
-    result = intersection ?? null;
+    result = safeIntersectPair(result, halfPlanes[i]);
   }
 
   if (!result) return null;
 
   // clip to the original plot too, in case the half-plane method over-extends anywhere
-  const clipped = turf.intersect(turf.featureCollection([result, polygon as Feature<Polygon>]));
-  return (clipped as Feature<Polygon> | null) ?? null;
+  return safeIntersectPair(result, polygon as Feature<Polygon>);
 }
 
 /** Same setback on every edge - the common case before per-edge frontage data exists. */
@@ -129,9 +148,12 @@ export function shrinkToArea(
 
   for (let i = 0; i < maxIterations; i++) {
     const mid = (lo + hi) / 2;
-    const candidate = turf.buffer(polygon, -mid / 1000, { units: 'kilometers' }) as
-      | Feature<Polygon>
-      | null;
+    let candidate: Feature<Polygon> | null;
+    try {
+      candidate = (turf.buffer(polygon, -mid / 1000, { units: 'kilometers' }) as Feature<Polygon> | null) ?? null;
+    } catch {
+      candidate = null;
+    }
     const area = candidate ? polygonAreaSqm(candidate) : 0;
 
     if (!candidate || area === 0) {

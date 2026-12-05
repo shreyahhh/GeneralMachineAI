@@ -2,6 +2,17 @@
 
 Running log for the overnight build. Newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: hardening pass 1/2 - crash-proofing, including one real bug found by fuzzing
+
+Requested ahead of reviewers "trying to break it": error boundary, plot validation, numeric-input guards, a 200-case fuzz test, live adversarial browser testing.
+
+- Added a React error boundary around the whole app (plain message + "Reset to default plot").
+- `validatePlot()`/`validateRoadSelection()` reject bad shapes (too few vertices, self-intersecting, area out of 50-200,000 sqm range) and empty road-edge selection (which otherwise silently reports an unlimited allowed height) before they reach the scenario pipeline - wired into every place the plot or road selection can change, with an inline reason shown and the last valid result kept.
+- Numeric inputs (road width, all four assumptions) now reject zero/negative/non-finite instead of letting them through.
+- **Real bug found by the new 200-case fuzz test, not anticipated going in**: an irregular (concave) plot's inset footprint can have a different vertex count than the original plot, and `slopedHeightBandsMultiRoad`'s zone-split logic was indexing into the footprint using the original plot's edge indices - out of range on 16 of 200 generated polygons, throwing from deep inside turf. Fixed by filtering to in-range indices with a safe centroid fallback. Also hardened two previously-unguarded turf calls (`intersect`, `buffer`) to degrade instead of throw.
+- Live-tested a drawn bowtie, a 3-point sliver, a real 40-vertex polygon, road width = 0, and rapid Design/building-type switching against the dev server - 0 console errors throughout, each adversarial shape correctly rejected or accepted.
+- 98 tests passing (12 new), `tsc -b` and production build clean.
+
 ## Milestone: branded favicon, image resources organized
 
 Replaced the leftover default Vite-scaffold favicon/icons (confirmed unused) with the user-supplied skyline logo, added `app/public/images/` as a dedicated folder for static image assets. `tsc -b` and production build clean, 86 tests passing (unchanged), 0 console errors.

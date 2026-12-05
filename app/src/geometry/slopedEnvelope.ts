@@ -173,8 +173,22 @@ export function slopedHeightBandsMultiRoad(
 
   const ring = footprint.geometry.coordinates[0];
   const edgeCount = ring.length - 1;
+  // g.edgeIndices are the ORIGINAL plot's road-facing edge indices, but this
+  // is the (already-inset) footprint's own ring - insetPolygonVariable's
+  // half-plane intersection can change a polygon's vertex/edge count for an
+  // irregular (e.g. concave) plot, so an index valid on the original plot
+  // can be out of range here (confirmed via fuzzing: ring[i] was undefined,
+  // throwing "coordinates is required" deep in turf.point). Filtering to
+  // in-range indices, with the footprint's own centroid as a fallback when
+  // none remain, keeps this a graceful approximation instead of a crash -
+  // consistent with this function's own documented scoped-approximation
+  // status for anything other than the simple two-parallel-road case.
   const groupMidpoint = (edgeIndices: number[]): [number, number] => {
-    const pts = edgeIndices.map((i) => turf.midpoint(turf.point(ring[i]), turf.point(ring[i + 1])));
+    const validIndices = edgeIndices.filter((i) => i >= 0 && i < edgeCount);
+    if (validIndices.length === 0) {
+      return turf.center(footprint).geometry.coordinates as [number, number];
+    }
+    const pts = validIndices.map((i) => turf.midpoint(turf.point(ring[i]), turf.point(ring[i + 1])));
     return turf.center(turf.featureCollection(pts)).geometry.coordinates as [number, number];
   };
 
