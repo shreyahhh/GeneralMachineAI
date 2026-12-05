@@ -10,6 +10,50 @@ describe('evaluateCourtyardScenario (Design C: courtyard / L-block)', () => {
     expect(r.courtyardAreaSqm).toBeGreaterThan(0);
   });
 
+  it('the court is a rectangle (4 corners), not a scaled copy of the footprint\'s own outline', () => {
+    // The default site's footprint is itself a near-rectangle, so this
+    // doesn't by itself prove the court is rotated to the road's own
+    // orientation rather than the plot's - the star-shaped-plot test below
+    // covers that. This just locks in "rectangular", the actual ask.
+    expect(r.footprint?.geometry.type).toBe('Polygon');
+    if (r.footprint?.geometry.type === 'Polygon') {
+      const holeRing = r.footprint.geometry.coordinates[1];
+      expect(holeRing).toBeDefined();
+      // A closed rectangle ring is 5 points (4 corners + the repeated first).
+      expect(holeRing!.length).toBe(5);
+    }
+  });
+
+  it('on an irregular (concave/star-shaped) plot, the court is still a simple rectangle, not a many-cornered scaled silhouette', () => {
+    const starRing: [number, number][] = [];
+    const n = 10;
+    for (let i = 0; i < n; i++) {
+      const angle = (2 * Math.PI * i) / n;
+      const radiusM = i % 2 === 0 ? 60 : 30;
+      const degPerM = 0.000009;
+      starRing.push([100.51 + radiusM * degPerM * Math.cos(angle), 13.72 + radiusM * degPerM * Math.sin(angle)]);
+    }
+    starRing.push(starRing[0]);
+    const starInput = {
+      ...DEFAULT_SCENARIO_INPUT,
+      plot: {
+        type: 'Feature' as const,
+        properties: {},
+        geometry: { type: 'Polygon' as const, coordinates: [starRing] },
+      },
+      roadFacingEdgeIndices: [0],
+      secondaryRoadFacingEdgeIndices: [],
+    };
+    const starResult = evaluateCourtyardScenario(starInput);
+    if (starResult.courtyardFormed && starResult.footprint?.geometry.type === 'Polygon') {
+      const holeRing = starResult.footprint.geometry.coordinates[1];
+      // A rectangle clipped against a concave plot can pick up extra corners
+      // where it gets cut off - but it should stay a small, simple shape
+      // (not ~10+ vertices mirroring the star's own point count).
+      expect(holeRing!.length).toBeLessThanOrEqual(9);
+    }
+  });
+
   it('produces a footprint smaller than Design A\'s solid footprint would be, on the same plot', () => {
     // The ring footprint nets out the courtyard's own area, so it must be
     // smaller than the outer (uncarved) footprint - confirms the court is

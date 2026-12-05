@@ -19,6 +19,15 @@ anything more recent.
 
 Running log below, newest at the top. See `docs/decisions.md` for the research/rules decisions and `docs/rules.json` for the full cited rule set.
 
+## Milestone: Design C's courtyard is now a rectangle, oriented to the building's own front
+
+Asked directly ("what if the shape of the courtyard is also different?") after confirming the direction: make it a rectangle inscribed in the footprint, not a scaled copy of the footprint's own outline.
+
+- Replaced the uniform-inward-buffer court (which just mirrored whatever shape the outer footprint happened to be) with `buildRectangularCourtyard()`: rotate the footprint so its primary road-facing edge points north, take that rotated frame's axis-aligned bounding box (now an oriented bounding box in the real frame), inset it by the same `COURTYARD_RING_DEPTH_M`, rotate back, then intersect with the real footprint (an oriented rectangle's corners aren't guaranteed to stay inside an irregular/concave footprint even though its center does). Orientation comes from the ORIGINAL plot's road edge, not the footprint's own edge indices - the same index-correspondence issue already found and fixed in `slopedHeightBandsMultiRoad` during the hardening pass.
+- Degrades the same way as before on a plot too small/narrow for a meaningful court: falls back to the solid outer footprint, `courtyardFormed: false`.
+- Verified directly: the default site's court comes out as a clean 4-corner (5-point closed ring) rectangle. Added a dedicated test confirming this, plus a star-shaped-plot test confirming the court stays a simple few-cornered shape (not mirroring the star's own point count) even when clipped against a concave footprint. Also re-ran the existing 200-case fuzz test against the new rotate/bbox/intersect pipeline - no new crashes.
+- Live-verified the rendered 3D massing shows a clean rectangular void. 127 tests passing (2 new), `tsc -b` and production build clean, 0 console errors.
+
 ## Milestone: side panel rebuilt as a docked sidebar, scroll architecture fixed
 
 Direct report: unable to scroll the side panel properly; make it a real docked side panel, not a floating card.

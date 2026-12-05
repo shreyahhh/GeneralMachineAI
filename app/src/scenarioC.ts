@@ -1,5 +1,5 @@
 import * as turf from '@turf/turf';
-import type { Feature, Polygon, MultiPolygon } from 'geojson';
+import type { Feature, Point, Polygon, MultiPolygon } from 'geojson';
 import { COURTYARD_RING_DEPTH_M } from './rules/constants';
 import {
   computeMaxFloorArea,
@@ -80,6 +80,81 @@ function safeBuffer(polygon: Feature<Polygon>, distanceM: number): Feature<Polyg
   }
 }
 
+function safeIntersect(
+  a: Feature<Polygon | MultiPolygon>,
+  b: Feature<Polygon | MultiPolygon>
+): Feature<Polygon | MultiPolygon> | null {
+  try {
+    return (turf.intersect(turf.featureCollection([a, b])) as Feature<Polygon | MultiPolygon>) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A rectangular court, oriented to the building's own front (the primary
+ * road-facing edge's bearing) rather than a shape that just mirrors the
+ * outer footprint's own outline - a real perimeter block's court is
+ * typically a simple rectangle even on an irregular site, not a scaled copy
+ * of the plot's silhouette. Built by rotating the footprint so that bearing
+ * lines up with north, taking its axis-aligned bounding box in that rotated
+ * frame (now equivalent to an oriented bounding box in the real frame),
+ * insetting that box by `ringDepthM` on every side, then rotating back.
+ * Finally intersected with the real footprint, since the oriented bounding
+ * box's corners can fall outside an irregular/concave footprint even though
+ * its center doesn't - without this, the "court" could poke outside the
+ * actual building outline on a non-rectangular plot.
+ *
+ * Returns null (fall back to no court, same as the ring-buffer approach
+ * before it) if any step degenerates or the result is too small to be a
+ * meaningful court - a concave/narrow plot can legitimately produce no
+ * sensible rectangle at this depth.
+ */
+function buildRectangularCourtyard(
+  outerFootprint: Feature<Polygon>,
+  orientationBearingDeg: number,
+  ringDepthM: number
+): Feature<Polygon | MultiPolygon> | null {
+  let pivot: Feature<Point>;
+  try {
+    pivot = turf.centroid(outerFootprint);
+  } catch {
+    return null;
+  }
+
+  let rotated: Feature<Polygon> | null;
+  try {
+    rotated = turf.transformRotate(outerFootprint, -orientationBearingDeg, { pivot }) as Feature<Polygon>;
+  } catch {
+    return null;
+  }
+  if (!rotated) return null;
+
+  let bboxRect: Feature<Polygon>;
+  try {
+    bboxRect = turf.bboxPolygon(turf.bbox(rotated));
+  } catch {
+    return null;
+  }
+
+  const insetRect = safeBuffer(bboxRect, ringDepthM);
+  if (!insetRect || polygonAreaSqm(insetRect) <= 0) return null;
+
+  let rotatedBack: Feature<Polygon> | null;
+  try {
+    rotatedBack = turf.transformRotate(insetRect, orientationBearingDeg, { pivot }) as Feature<Polygon>;
+  } catch {
+    return null;
+  }
+  if (!rotatedBack) return null;
+
+  // Clip to the real (possibly irregular/concave) footprint - the rotated
+  // rectangle's corners aren't guaranteed to stay inside it.
+  const clipped = safeIntersect(outerFootprint, rotatedBack);
+  if (!clipped || polygonAreaSqm(clipped) <= 0) return null;
+  return clipped;
+}
+
 /**
  * Design C: a perimeter block (Design A's same setback-compliant outer
  * footprint) with an open courtyard carved out of the middle, at
@@ -146,27 +221,39 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
     outerFootprintAreaSqm = outerFootprint ? polygonAreaSqm(outerFootprint) : 0;
   }
 
-  // Carve the courtyard: an inward buffer of the outer footprint gives the
-  // court's own boundary; subtracting it leaves the perimeter ring. Degrades
-  // to "no court" (solid outer footprint) if the buffer collapses, the
-  // subtraction fails, or the resulting court is too small to be meaningful.
+  // Orient the court to the building's own front - the primary road-facing
+  // edge's bearing, taken from the ORIGINAL plot (not the footprint: its
+  // edge indices can differ in count/order from the plot's after insetting,
+  // the same mismatch already found and fixed in slopedHeightBandsMultiRoad).
+  // Falls back to 0 (true-north-aligned) if, unusually, no road edge is
+  // selected at all - validateRoadSelection normally prevents that in the
+  // UI, but this function should still produce something sane either way.
+  const primaryEdgeIndex = input.roadFacingEdgeIndices[0];
+  const orientationBearingDeg =
+    primaryEdgeIndex !== undefined && primaryEdgeIndex >= 0 && primaryEdgeIndex < edgeCount
+      ? turf.bearing(turf.point(ring[primaryEdgeIndex]), turf.point(ring[primaryEdgeIndex + 1]))
+      : 0;
+
+  // Carve the courtyard: a rectangle oriented to the building's front,
+  // inset from the footprint's own oriented bounding box by
+  // COURTYARD_RING_DEPTH_M - a real perimeter block's court is typically a
+  // simple rectangle, not a scaled copy of an irregular plot's silhouette.
+  // Degrades to "no court" (solid outer footprint) if any step degenerates
+  // or the resulting court is too small to be meaningful.
   let courtyardFormed = false;
   let courtyardAreaSqm = 0;
-  let innerHole: Feature<Polygon> | null = null;
+  let innerHole: Feature<Polygon | MultiPolygon> | null = null;
   let footprint: Feature<Polygon | MultiPolygon> | null = outerFootprint;
   if (outerFootprint) {
-    innerHole = safeBuffer(outerFootprint, COURTYARD_RING_DEPTH_M);
-    if (innerHole && polygonAreaSqm(innerHole) >= MIN_MEANINGFUL_COURTYARD_SQM) {
-      const carved = safeDifference(outerFootprint, innerHole);
+    const rectangularCourt = buildRectangularCourtyard(outerFootprint, orientationBearingDeg, COURTYARD_RING_DEPTH_M);
+    if (rectangularCourt && polygonAreaSqm(rectangularCourt) >= MIN_MEANINGFUL_COURTYARD_SQM) {
+      const carved = safeDifference(outerFootprint, rectangularCourt);
       if (carved) {
         footprint = carved;
+        innerHole = rectangularCourt;
         courtyardFormed = true;
-        courtyardAreaSqm = polygonAreaSqm(innerHole);
-      } else {
-        innerHole = null;
+        courtyardAreaSqm = polygonAreaSqm(rectangularCourt);
       }
-    } else {
-      innerHole = null;
     }
   }
   let footprintAreaSqm = footprint ? polygonAreaSqm(footprint) : 0;
