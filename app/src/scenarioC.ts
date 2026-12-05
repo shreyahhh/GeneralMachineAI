@@ -19,7 +19,7 @@ import {
 import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorAreaAtLeastOne } from './geometry/envelope';
 import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand } from './geometry/slopedEnvelope';
 import type { ChecklistItem, CourtyardShapeKind, ScenarioInput } from './scenario';
-import { DEFAULT_SCENARIO_INPUT, buildRoadModel } from './scenario';
+import { DEFAULT_SCENARIO_INPUT, buildRoadModel, sharedRuleChecklistItems } from './scenario';
 
 const ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M = 30;
 // Below this, a "courtyard" would be a sliver, not a usable open court - skip
@@ -442,6 +442,7 @@ export function evaluateCourtyardScenario(input: ScenarioInput = DEFAULT_SCENARI
           detail:
             'The residential EIA threshold (80 units / 4,000 sqm) does not apply to office buildings. This tool could not confirm an office-specific threshold, so it\'s flagged here rather than guessed.',
         },
+    ...sharedRuleChecklistItems(far, setbacksByEdge, classification, floorToFloorM, isResidential),
   ];
 
   return {

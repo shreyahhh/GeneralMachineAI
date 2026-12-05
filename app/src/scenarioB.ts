@@ -18,7 +18,7 @@ import {
 import { polygonAreaSqm, insetPolygonVariable, shrinkToArea, floorsFromFloorAreaAtLeastOne } from './geometry/envelope';
 import { slopedHeightBandsMultiRoad, worstBandCapHeightM, type HeightBand, type RoadGroup } from './geometry/slopedEnvelope';
 import type { ChecklistItem, ScenarioInput } from './scenario';
-import { DEFAULT_SCENARIO_INPUT, buildRoadModel } from './scenario';
+import { DEFAULT_SCENARIO_INPUT, buildRoadModel, sharedRuleChecklistItems } from './scenario';
 
 const ASSUMED_HEIGHT_FOR_NEIGHBOR_SETBACK_TIER_M = 30;
 const TOWER_TO_PODIUM_FOOTPRINT_RATIO = 0.6;
@@ -310,6 +310,7 @@ export function evaluatePodiumTowerScenario(
           detail:
             'The residential EIA threshold (80 units / 4,000 sqm) does not apply to office buildings. This tool could not confirm an office-specific threshold, so it\'s flagged here rather than guessed - check with a licensed consultant before relying on this for an office project.',
         },
+    ...sharedRuleChecklistItems(far, setbacksByEdge, classification, floorToFloorM, isResidential),
   ];
 
   return {

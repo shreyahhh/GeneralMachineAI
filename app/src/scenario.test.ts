@@ -73,7 +73,7 @@ describe('evaluateScenario (through-lot default site: Krung Thon Buri Road to So
   });
 
   it('produces a 6-item checklist where every binding check actually passes - the brief asks for "designs that fit"', () => {
-    expect(r.checklist).toHaveLength(6);
+    expect(r.checklist).toHaveLength(10);
     for (const item of r.checklist) {
       expect(item.label.length).toBeGreaterThan(0);
       if (item.kind !== 'notice') expect(item.pass).toBe(true);

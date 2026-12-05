@@ -7,6 +7,7 @@ import {
   DEFAULT_PARKING_AREA_PER_SPACE_SQM,
   DEFAULT_NET_TO_GROSS_FACTOR,
   DEFAULT_COURTYARD_RING_DEPTH_M,
+  MIN_ROOM_HEIGHT,
 } from './rules/constants';
 import {
   computeMaxFloorArea,
@@ -39,6 +40,58 @@ import {
   type HeightBand,
   type RoadGroup,
 } from './geometry/slopedEnvelope';
+
+// Rules that are already computed by the engine for every design (setbacks,
+// the MR33 frontage gate, high-rise/XL classification, minimum room height)
+// but previously had no checklist line of their own - they only showed up
+// indirectly, baked into the footprint/height/FAR numbers above. Shared
+// across scenario.ts/scenarioB.ts/scenarioC.ts so all three designs report
+// the same set of rules the same way.
+export function sharedRuleChecklistItems(
+  far: ReturnType<typeof computeMaxFloorArea>,
+  setbacksByEdge: number[],
+  classification: ReturnType<typeof classifyBuilding>,
+  floorToFloorM: number,
+  isResidential: boolean
+): ChecklistItem[] {
+  const uniqueSetbacksM = Array.from(new Set(setbacksByEdge.map((s) => Math.round(s * 10) / 10))).sort(
+    (a, b) => a - b
+  );
+  const minRoomHeightM = isResidential ? MIN_ROOM_HEIGHT.residentialFloorToFloorM : MIN_ROOM_HEIGHT.officeFloorToFloorM;
+
+  return [
+    {
+      label: `Setbacks applied per edge: ${uniqueSetbacksM.map((s) => `${s}m`).join(', ')}`,
+      pass: true,
+      kind: 'notice',
+      detail:
+        "Every edge of the footprint is inset by its own required setback before any design is generated - road edges by the road-width tier, neighbor edges by the boundary/opening rules, both raised to a 6m floor once the building is high-rise/XL. (bma_bylaw_2544 ข้อ 50, 54, 55; mr33_2535 ข้อ 4)",
+    },
+    {
+      label:
+        far.bindingConstraint === 'mr33_frontage_cap'
+          ? `Road frontage gate: binding - total floor area capped at ${far.mr33FrontageCapSqm?.toFixed(0)} sqm because the frontage road is narrower than the high-rise/XL width threshold`
+          : "Road frontage gate: not binding - this road's width clears the high-rise/XL frontage threshold",
+      pass: true,
+      kind: 'notice',
+      detail:
+        'A high-rise or extra-large building (>=10,000 sqm on any single floor or in total) needs a wide enough road frontage; a narrower road caps how much floor area can be built here regardless of zoning FAR. (mr33_2535 ข้อ 2)',
+    },
+    {
+      label: classification.isHighRiseOrXl
+        ? 'Classified as high-rise/XL (>=23m tall, or >=10,000 sqm on any floor) - the 6m setback floor, fire-truck lane, and high-rise open-space rules are all in effect'
+        : 'Below the high-rise/XL threshold - ordinary (non-high-rise) setback and open-space rules apply',
+      pass: true,
+      kind: 'notice',
+      detail: 'This single classification decides which of several other rules switch on. (mr33_2535 ข้อ 1)',
+    },
+    {
+      label: `Floor-to-floor height: ${floorToFloorM}m vs ${minRoomHeightM}m legal minimum`,
+      pass: floorToFloorM >= minRoomHeightM,
+      detail: 'Minimum vertical clearance by room use, measured floor to floor. (mr55_2543 ข้อ 22)',
+    },
+  ];
+}
 
 // Neighbor-edge setback tiers (perimeter >15m, opening >9m) both max out well
 // below any realistic tower height, so a conservative "assume tall" guess here
@@ -372,6 +425,7 @@ export function evaluateScenario(input: ScenarioInput = DEFAULT_SCENARIO_INPUT):
           detail:
             'The residential EIA threshold (80 units / 4,000 sqm) does not apply to office buildings. This tool could not confirm an office-specific threshold, so it\'s flagged here rather than guessed - check with a licensed consultant before relying on this for an office project.',
         },
+    ...sharedRuleChecklistItems(far, setbacksByEdge, classification, floorToFloorM, isResidential),
   ];
 
   return {

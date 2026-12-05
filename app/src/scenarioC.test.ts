@@ -77,7 +77,7 @@ describe('evaluateCourtyardScenario (Design C: courtyard / L-block)', () => {
   });
 
   it('produces a 6-item checklist where every binding check passes on the default site', () => {
-    expect(r.checklist).toHaveLength(6);
+    expect(r.checklist).toHaveLength(10);
     for (const item of r.checklist) {
       expect(item.label.length).toBeGreaterThan(0);
       if (item.kind !== 'notice') expect(item.pass).toBe(true);

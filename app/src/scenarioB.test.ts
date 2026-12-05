@@ -37,7 +37,7 @@ describe('evaluatePodiumTowerScenario (Design B - podium + tower)', () => {
   });
 
   it('produces a 6-item checklist where every binding check actually passes - the brief asks for "designs that fit"', () => {
-    expect(r.checklist).toHaveLength(6);
+    expect(r.checklist).toHaveLength(10);
     for (const item of r.checklist) {
       if (item.kind !== 'notice') expect(item.pass).toBe(true);
     }
